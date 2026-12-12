@@ -12,13 +12,15 @@ import { Button, Divider, HelperText, Surface, Text, TextInput } from 'react-nat
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   createVisit,
+  listRecentDiseases,
+  listRecentVillages,
   searchOwners,
   updateVisit,
   type CreateVisitResult,
 } from '../db/queries';
 import type { Owner } from '../db/schema';
 import type { DeviceContactEntry } from '../lib/contacts';
-import { offsetISTDateString, todayIST } from '../lib/dates';
+import { todayIST } from '../lib/dates';
 import { formatINR } from '../lib/money';
 import { COLORS } from '../lib/theme';
 import {
@@ -29,8 +31,17 @@ import {
 } from '../lib/visitSchema';
 import { zodResolver } from '../lib/zodResolver';
 import { ContactPickerDialog } from './ContactPickerDialog';
+import { DateStepperField } from './DateStepperField';
 
 const ANIMAL_SUGGESTIONS = ['Cow', 'Buffalo', 'Goat'] as const;
+const COMMON_DISEASES = [
+  'Mastitis',
+  'Fever',
+  'Milk Fever',
+  'Bloat',
+  'AI / Checkup',
+  'FMD',
+] as const;
 
 export interface VisitFormProps {
   mode?: 'create' | 'edit';
@@ -55,7 +66,26 @@ export function VisitForm({
   const [contactPickerOpen, setContactPickerOpen] = useState(false);
 
   const today = todayIST();
-  const yesterday = offsetISTDateString(-1);
+
+  const diseaseSuggestions = useMemo(() => {
+    const recent = listRecentDiseases(8);
+    const seen = new Set<string>();
+    const combined: string[] = [];
+    for (const item of [...COMMON_DISEASES, ...recent]) {
+      const key = item.trim().toLowerCase();
+      if (!key || seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      combined.push(item.trim());
+      if (combined.length >= 10) {
+        break;
+      }
+    }
+    return combined;
+  }, []);
+
+  const villageSuggestions = useMemo(() => listRecentVillages(8), []);
 
   const formSchema = useMemo(
     () => createVisitFormSchema(isEdit ? alreadyPaidRupees : 0),
@@ -85,10 +115,11 @@ export function VisitForm({
     mode: 'onBlur',
   });
 
-  const visitDateValue = watch('visitDate');
   const ownerQuery = watch('ownerName');
+  const villageValue = watch('village');
   const animalTypeValue = watch('animalType');
   const animalCountRaw = watch('animalCount');
+  const diseaseValue = watch('disease');
   const totalFeeRaw = watch('totalFee');
   const receivedRaw = watch('received');
 
@@ -229,50 +260,14 @@ export function VisitForm({
             Visit Date
           </Text>
 
-          <View style={styles.pillRow}>
-            {[
-              { label: 'Today', value: today },
-              { label: 'Yesterday', value: yesterday },
-            ].map((item) => {
-              const active = visitDateValue.trim() === item.value;
-              return (
-                <Pressable
-                  key={item.label}
-                  onPress={() => setValue('visitDate', item.value, { shouldValidate: true })}
-                  style={({ pressed }) => [
-                    styles.pillButton,
-                    active && styles.pillButtonActive,
-                    pressed && styles.pillButtonPressed,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.pillText,
-                      active && styles.pillTextActive,
-                    ]}
-                  >
-                    {item.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
           <Controller
             control={control}
             name="visitDate"
-            render={({ field: { onChange, onBlur, value } }) => (
-              <View style={styles.fieldBlock}>
-                <TextInput
-                  label="Date (YYYY-MM-DD) *"
+            render={({ field: { onChange, value } }) => (
+              <View style={styles.fieldLast}>
+                <DateStepperField
                   value={value}
-                  onChangeText={onChange}
-                  onBlur={onBlur}
-                  mode="outlined"
-                  placeholder="YYYY-MM-DD"
-                  autoCapitalize="none"
-                  outlineStyle={styles.inputOutline}
-                  error={!!errors.visitDate}
+                  onChange={(nextDate) => onChange(nextDate)}
                 />
                 {errors.visitDate ? (
                   <HelperText type="error" style={styles.helperText}>
@@ -414,6 +409,36 @@ export function VisitForm({
                   autoCapitalize="words"
                   outlineStyle={styles.inputOutline}
                 />
+                {villageSuggestions.length > 0 ? (
+                  <View style={styles.pillRow}>
+                    {villageSuggestions.map((village) => {
+                      const active =
+                        villageValue.trim().toLowerCase() === village.toLowerCase();
+                      return (
+                        <Pressable
+                          key={village}
+                          onPress={() =>
+                            setValue('village', village, { shouldValidate: true })
+                          }
+                          style={({ pressed }) => [
+                            styles.pillButton,
+                            active && styles.pillButtonActive,
+                            pressed && styles.pillButtonPressed,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.pillText,
+                              active && styles.pillTextActive,
+                            ]}
+                          >
+                            {village}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : null}
               </View>
             )}
           />
@@ -541,6 +566,34 @@ export function VisitForm({
                     {errors.disease.message}
                   </HelperText>
                 ) : null}
+                <View style={styles.pillRow}>
+                  {diseaseSuggestions.map((disease) => {
+                    const active =
+                      diseaseValue.trim().toLowerCase() === disease.toLowerCase();
+                    return (
+                      <Pressable
+                        key={disease}
+                        onPress={() =>
+                          setValue('disease', disease, { shouldValidate: true })
+                        }
+                        style={({ pressed }) => [
+                          styles.pillButton,
+                          active && styles.pillButtonActive,
+                          pressed && styles.pillButtonPressed,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.pillText,
+                            active && styles.pillTextActive,
+                          ]}
+                        >
+                          {disease}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
               </View>
             )}
           />

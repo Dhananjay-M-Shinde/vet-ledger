@@ -3,9 +3,10 @@ import { useCallback, useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { Snackbar, Surface, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { listPendingByOwner, type OwnerPendingSummary } from '../db/queries';
+import { getOwnerLedger, listPendingByOwner, type OwnerPendingSummary } from '../db/queries';
 import { formatINR } from '../lib/money';
 import { openPhoneDialer } from '../lib/phone';
+import { sendDueReminder } from '../lib/reminders';
 import { COLORS } from '../lib/theme';
 
 export default function PendingScreen() {
@@ -29,6 +30,19 @@ export default function PendingScreen() {
     const launched = await openPhoneDialer(mobile);
     if (!launched) {
       setDialError(`Could not open phone dialer for ${mobile}`);
+    }
+  };
+
+  const handleRemind = async (item: OwnerPendingSummary) => {
+    const ledger = getOwnerLedger(item.ownerId);
+    const unpaidVisits = ledger ? ledger.visits.filter((v) => v.pending > 0) : [];
+    const res = await sendDueReminder(item.mobile, {
+      ownerName: item.name,
+      totalPending: item.totalPending,
+      unpaidVisits,
+    });
+    if (res === 'failed') {
+      setDialError('Could not open WhatsApp or share menu');
     }
   };
 
@@ -114,18 +128,33 @@ export default function PendingScreen() {
                 </Text>
               </Pressable>
 
-              <Pressable
-                onPress={() => {
-                  void handleCall(item.mobile);
-                }}
-                style={({ pressed }) => [
-                  styles.callButton,
-                  pressed && styles.callButtonPressed,
-                ]}
-                accessibilityLabel={`Call ${item.name}`}
-              >
-                <Text style={styles.callButtonText}>Call</Text>
-              </Pressable>
+              <View style={styles.ownerActions}>
+                <Pressable
+                  onPress={() => {
+                    void handleRemind(item);
+                  }}
+                  style={({ pressed }) => [
+                    styles.remindButton,
+                    pressed && styles.callButtonPressed,
+                  ]}
+                  accessibilityLabel={`Remind ${item.name}`}
+                >
+                  <Text style={styles.remindButtonText}>Remind</Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    void handleCall(item.mobile);
+                  }}
+                  style={({ pressed }) => [
+                    styles.callButton,
+                    pressed && styles.callButtonPressed,
+                  ]}
+                  accessibilityLabel={`Call ${item.name}`}
+                >
+                  <Text style={styles.callButtonText}>Call</Text>
+                </Pressable>
+              </View>
             </View>
           </Surface>
         )}
@@ -240,10 +269,29 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     marginTop: 2,
   },
+  ownerActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  remindButton: {
+    minHeight: 48,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: COLORS.warningBorder,
+    backgroundColor: COLORS.warningBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  remindButtonText: {
+    color: COLORS.warningText,
+    fontWeight: '700',
+    fontSize: 14,
+  },
   callButton: {
     minHeight: 48,
-    minWidth: 84,
-    paddingHorizontal: 16,
+    minWidth: 68,
+    paddingHorizontal: 14,
     borderRadius: 10,
     borderWidth: 1.5,
     borderColor: COLORS.primary,

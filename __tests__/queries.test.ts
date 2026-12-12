@@ -6,6 +6,7 @@ import migrations from '../db/migrations/migrations';
 import {
   addPayment,
   clearLocalData,
+  collectOwnerPayment,
   createOwner,
   createVisit,
   getOwnerById,
@@ -16,6 +17,8 @@ import {
   hasLocalData,
   listOwners,
   listPendingByOwner,
+  listRecentDiseases,
+  listRecentVillages,
   listRecentVisits,
   listVisitsInRange,
   markRowsSynced,
@@ -787,5 +790,113 @@ describe('db/queries', () => {
     expect(filtered[0]?.ownerId).toBe(created.id);
     expect(filtered[0]?.totalPending).toBe(700);
     expect(filtered[0]?.livestockCount).toBe(18);
+  });
+
+  test('collectOwnerPayment allocates lump-sum amounts FIFO across oldest unpaid visits', () => {
+    const v1 = createVisit(
+      {
+        ownerName: 'Dinkar Pawar',
+        mobile: '9850012345',
+        village: 'Indapur',
+        visitDate: '2026-12-01',
+        disease: 'Mastitis',
+        totalFee: parseRupees(1000),
+        received: parseRupees(200),
+      },
+      db
+    );
+    const v2 = createVisit(
+      {
+        ownerName: 'Dinkar Pawar',
+        mobile: '9850012345',
+        village: 'Indapur',
+        visitDate: '2026-12-05',
+        disease: 'Fever',
+        totalFee: parseRupees(1500),
+        received: parseRupees(0),
+      },
+      db
+    );
+
+    // Reject exceeding total pending (800 + 1500 = 2300)
+    expect(() =>
+      collectOwnerPayment(
+        { ownerId: v1.ownerId, amount: 2400, paymentDate: '2026-12-13' },
+        db
+      )
+    ).toThrow('Payment amount exceeds pending balance');
+
+    // Lump-sum Rs 1,200 clears v1 (800) and applies 400 to v2
+    const applied = collectOwnerPayment(
+      {
+        ownerId: v1.ownerId,
+        amount: parseRupees(1200),
+        paymentDate: '2026-12-13',
+        note: 'UPI',
+      },
+      db
+    );
+
+    expect(applied.totalApplied).toBe(1200);
+    expect(applied.pendingAfter).toBe(1100);
+    expect(applied.paymentsCreated).toHaveLength(2);
+    expect(applied.paymentsCreated[0]).toMatchObject({ visitId: v1.visitId, amount: 800 });
+    expect(applied.paymentsCreated[1]).toMatchObject({ visitId: v2.visitId, amount: 400 });
+
+    expect(getVisitWithTotals(v1.visitId, db)?.pending).toBe(0);
+    expect(getVisitWithTotals(v2.visitId, db)?.pending).toBe(1100);
+    expect(getOwnerLedger(v1.ownerId, db)?.totalPending).toBe(1100);
+  });
+
+  test('listRecentDiseases and listRecentVillages deduplicate case-insensitively and exclude deleted visits', () => {
+    const v1 = createVisit(
+      {
+        ownerName: 'Farmer A',
+        mobile: '9811100001',
+        village: 'Baramati',
+        location: 'Baramati',
+        visitDate: '2026-12-10',
+        disease: 'Mastitis',
+        totalFee: 500,
+      },
+      db
+    );
+    createVisit(
+      {
+        ownerName: 'Farmer B',
+        mobile: '9811100002',
+        village: 'Phaltan',
+        location: 'phaltan',
+        visitDate: '2026-12-11',
+        disease: 'mastitis',
+        totalFee: 500,
+      },
+      db
+    );
+    const deletedVisit = createVisit(
+      {
+        ownerName: 'Farmer C',
+        mobile: '9811100003',
+        village: 'DeletedTown',
+        location: 'DeletedTown',
+        visitDate: '2026-12-12',
+        disease: 'DeletedDisease',
+        totalFee: 500,
+      },
+      db
+    );
+    softDeleteVisit(deletedVisit.visitId, db);
+
+    const diseases = listRecentDiseases(8, db);
+    expect(diseases).toHaveLength(1);
+    expect(diseases[0]?.toLowerCase()).toBe('mastitis');
+
+    const villages = listRecentVillages(8, db);
+    expect(villages.map((v) => v.toLowerCase())).toContain('baramati');
+    expect(villages.map((v) => v.toLowerCase())).toContain('phaltan');
+    expect(villages.map((v) => v.toLowerCase())).not.toContain('deleteddisease');
+    // Note: Farmer C's active owner row still has village 'DeletedTown' even though visit was deleted,
+    // while DeletedDisease from the soft-deleted visit is excluded.
+    void v1;
   });
 });

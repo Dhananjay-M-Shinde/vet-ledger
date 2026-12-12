@@ -7,15 +7,16 @@ Android app for a veterinary doctor (Satyajeet) to record farm visits, fees and 
 **In Phase 1**
 - Add, edit and view visits (offline)
 - Create, update and view cow owner profiles (including total livestock, visit & payment summary)
-- Owner autocomplete
-- Record later payments against a visit
-- Pending dues list with Call button
-- Reports (day, month, custom range)
+- Owner autocomplete and phone Contacts picker
+- Quick disease/village chips and calendar date steppers
+- Record single-visit payments or lump-sum owner collections (FIFO across oldest unpaid visits)
+- Pending dues list with Call and WhatsApp/Share reminder buttons
+- Reports (day, month, custom range with calendar picker)
 - Search (visits and owners)
 - Account login (Supabase Email/Password for provisioned vets), automatic backup to cloud, restore on a new phone
 - Backup status indicator
 
-**Not in Phase 1:** WhatsApp receipts, PIN lock, Excel export, Marathi/Hindi, multi-device live sync, multi-user roles, subscriptions.
+**Not in Phase 1:** PIN lock, Excel export, Marathi/Hindi, multi-device live sync, multi-user roles, subscriptions.
 
 ## 2. Stack
 
@@ -142,13 +143,14 @@ Fields in order: Date (default today), Owner (autocomplete by name or mobile; se
 
 ### Visit Detail
 - All visit fields, total, received, remaining
+- Direct **Call** button on the owner's mobile number and **Owner Profile ›** shortcut
 - List of payments (date, amount, note), with an **Add payment** button
 - Edit and Delete (soft delete, with confirm)
 
 ### Pending
 - List grouped by owner: name, village, pending total, number of visits with dues
-- Call button on each row (opens the phone dialer)
-- Tap goes to Owner Ledger
+- **Remind** (WhatsApp/Share due summary) and **Call** buttons on each row
+- Tap goes to Owner Profile
 
 ### Owners Directory
 - Search all active owners by name, mobile, or village
@@ -158,6 +160,7 @@ Fields in order: Date (default today), Owner (autocomplete by name or mobile; se
 ### Owner Profile & Ledger
 - Owner profile details (name, mobile, village, total livestock) with Call and Edit Profile buttons
 - Totals: total visits, total livestock, total money (billed), total received (paid), and total pending
+- **Collect Payment** (lump-sum FIFO allocation across oldest unpaid visits) and **Remind** buttons when dues > 0
 - **+ Add Visit** button pre-filled with that owner's details
 - All visits with total, paid, pending, and an Add payment shortcut
 

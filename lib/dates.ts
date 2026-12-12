@@ -112,3 +112,49 @@ export function isValidDateString(value: string): boolean {
     probe.getUTCDate() === day
   );
 }
+
+/**
+ * Shifts a YYYY-MM-DD date string by `daysDelta` days safely in UTC without DST drift.
+ */
+export function shiftDateString(dateStr: string, daysDelta: number): string {
+  if (!isValidDateString(dateStr)) {
+    throw new Error(`Invalid date string: "${dateStr}"`);
+  }
+  const [year, month, day] = dateStr.split('-').map(Number);
+  const shiftedMs = Date.UTC(year, month - 1, day + daysDelta);
+  const shifted = new Date(shiftedMs);
+  const y = shifted.getUTCFullYear();
+  const m = (shifted.getUTCMonth() + 1).toString().padStart(2, '0');
+  const d = shifted.getUTCDate().toString().padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export interface CalendarCell {
+  dateStr: string | null;
+  dayNumber: number | null;
+}
+
+/**
+ * Builds a 7-column (Sun..Sat) calendar grid for the given 0-based month.
+ */
+export function buildCalendarMonthCells(year: number, monthIndex: number): CalendarCell[] {
+  const firstDayOfWeek = new Date(Date.UTC(year, monthIndex, 1)).getUTCDay();
+  const daysInMonth = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  const monthStr = (monthIndex + 1).toString().padStart(2, '0');
+
+  const cells: CalendarCell[] = [];
+  for (let i = 0; i < firstDayOfWeek; i += 1) {
+    cells.push({ dateStr: null, dayNumber: null });
+  }
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const dayStr = day.toString().padStart(2, '0');
+    cells.push({
+      dateStr: `${year}-${monthStr}-${dayStr}`,
+      dayNumber: day,
+    });
+  }
+  while (cells.length % 7 !== 0) {
+    cells.push({ dateStr: null, dayNumber: null });
+  }
+  return cells;
+}

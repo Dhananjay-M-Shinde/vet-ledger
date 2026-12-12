@@ -1,9 +1,11 @@
 import { describe, expect, test } from '@jest/globals';
 import {
+  buildCalendarMonthCells,
   formatISTDateTime,
   getReportPresetRange,
   isValidDateString,
   offsetISTDateString,
+  shiftDateString,
   startOfMonthIST,
   startOfWeekIST,
   toISTDateString,
@@ -103,5 +105,22 @@ describe('lib/dates', () => {
   test('formatISTDateTime formats epoch ms in IST', () => {
     // 2026-12-12 18:45 UTC -> 2026-12-13 00:15 IST
     expect(formatISTDateTime(Date.UTC(2026, 11, 12, 18, 45, 0))).toBe('2026-12-13 00:15 IST');
+  });
+
+  test('shiftDateString steps dates across month and year boundaries', () => {
+    expect(shiftDateString('2026-03-01', -1)).toBe('2026-02-28');
+    expect(shiftDateString('2024-03-01', -1)).toBe('2024-02-29');
+    expect(shiftDateString('2026-12-31', 1)).toBe('2027-01-01');
+    expect(() => shiftDateString('bad-date', 1)).toThrow();
+  });
+
+  test('buildCalendarMonthCells builds padded 7-column month grids', () => {
+    // December 2026: Dec 1 is Tuesday (index 2), 31 days -> 2 leading + 31 days + 2 trailing = 35 cells
+    const dec2026 = buildCalendarMonthCells(2026, 11);
+    expect(dec2026).toHaveLength(35);
+    expect(dec2026[0]).toEqual({ dateStr: null, dayNumber: null });
+    expect(dec2026[1]).toEqual({ dateStr: null, dayNumber: null });
+    expect(dec2026[2]).toEqual({ dateStr: '2026-12-01', dayNumber: 1 });
+    expect(dec2026[32]).toEqual({ dateStr: '2026-12-31', dayNumber: 31 });
   });
 });

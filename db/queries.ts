@@ -296,6 +296,209 @@ export function addPayment(
   return result;
 }
 
+export interface CollectOwnerPaymentInput {
+  ownerId: string;
+  amount: number;
+  paymentDate?: string;
+  note?: string | null;
+}
+
+export interface CollectOwnerPaymentResult {
+  ownerId: string;
+  totalApplied: number;
+  pendingAfter: number;
+  paymentsCreated: Array<{
+    paymentId: string;
+    visitId: string;
+    amount: number;
+  }>;
+}
+
+/**
+ * Applies a lump-sum owner payment across the owner's oldest unpaid visits (FIFO)
+ * inside one SQLite transaction. Rejects if amount <= 0 or exceeds total owner pending.
+ */
+export function collectOwnerPayment(
+  input: CollectOwnerPaymentInput,
+  database: AppDatabase = getDefaultDb()
+): CollectOwnerPaymentResult {
+  assertPositiveInteger(input.amount, 'Payment amount');
+
+  const paymentDate = input.paymentDate ?? todayIST();
+  if (!isValidDateString(paymentDate)) {
+    throw new Error(`Invalid payment date: "${paymentDate}"`);
+  }
+
+  const note = input.note?.trim() || null;
+
+  const result = database.transaction((tx) => {
+    const owner = tx
+      .select()
+      .from(owners)
+      .where(and(eq(owners.id, input.ownerId), eq(owners.deleted, 0)))
+      .get();
+
+    if (!owner) {
+      throw new Error('Owner not found');
+    }
+
+    const visitPaid = tx.$with('visit_paid').as(
+      tx
+        .select({
+          visit_id: payments.visit_id,
+          paid: sql<number>`COALESCE(SUM(${payments.amount}), 0)`.as('paid'),
+        })
+        .from(payments)
+        .where(eq(payments.deleted, 0))
+        .groupBy(payments.visit_id)
+    );
+
+    const ownerVisits = tx
+      .with(visitPaid)
+      .select({
+        id: visits.id,
+        totalFee: visits.total_fee,
+        paid: sql<number>`COALESCE(${visitPaid.paid}, 0)`,
+      })
+      .from(visits)
+      .leftJoin(visitPaid, eq(visitPaid.visit_id, visits.id))
+      .where(and(eq(visits.owner_id, input.ownerId), eq(visits.deleted, 0)))
+      .orderBy(asc(visits.visit_date), asc(visits.created_at))
+      .all();
+
+    const unpaidVisits = ownerVisits
+      .map((row) => ({
+        id: row.id,
+        pending: Number(row.totalFee) - Number(row.paid),
+      }))
+      .filter((row) => row.pending > 0);
+
+    const totalPending = unpaidVisits.reduce((sum, row) => sum + row.pending, 0);
+    if (input.amount > totalPending) {
+      throw new Error('Payment amount exceeds pending balance');
+    }
+
+    let remainingToApply = input.amount;
+    const now = nowEpochMs();
+    const paymentsCreated: CollectOwnerPaymentResult['paymentsCreated'] = [];
+
+    for (const unpaid of unpaidVisits) {
+      if (remainingToApply <= 0) {
+        break;
+      }
+      const applied = Math.min(remainingToApply, unpaid.pending);
+      const paymentId = generateUUID();
+
+      tx.insert(payments)
+        .values({
+          id: paymentId,
+          visit_id: unpaid.id,
+          payment_date: paymentDate,
+          amount: applied,
+          note,
+          created_at: now,
+          updated_at: now,
+          deleted: 0,
+          synced_at: null,
+        })
+        .run();
+
+      paymentsCreated.push({
+        paymentId,
+        visitId: unpaid.id,
+        amount: applied,
+      });
+      remainingToApply -= applied;
+    }
+
+    return {
+      ownerId: input.ownerId,
+      totalApplied: input.amount,
+      pendingAfter: totalPending - input.amount,
+      paymentsCreated,
+    };
+  });
+
+  notifyDbWrite();
+  return result;
+}
+
+function dedupeRecentStrings(values: Array<string | null | undefined>, limit: number): string[] {
+  const seen = new Set<string>();
+  const results: string[] = [];
+
+  for (const raw of values) {
+    const trimmed = raw?.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    results.push(trimmed);
+    if (results.length >= limit) {
+      break;
+    }
+  }
+
+  return results;
+}
+
+/**
+ * Returns up to `limit` distinct recently entered diseases across non-deleted visits.
+ */
+export function listRecentDiseases(
+  limit = 8,
+  database: AppDatabase = getDefaultDb()
+): string[] {
+  const rows = database
+    .select({ disease: visits.disease })
+    .from(visits)
+    .where(eq(visits.deleted, 0))
+    .orderBy(desc(visits.visit_date), desc(visits.created_at))
+    .limit(limit * 5)
+    .all();
+
+  return dedupeRecentStrings(
+    rows.map((row) => row.disease),
+    limit
+  );
+}
+
+/**
+ * Returns up to `limit` distinct recently entered villages/locations across active visits and owners.
+ */
+export function listRecentVillages(
+  limit = 8,
+  database: AppDatabase = getDefaultDb()
+): string[] {
+  const visitLocations = database
+    .select({ location: visits.location })
+    .from(visits)
+    .where(eq(visits.deleted, 0))
+    .orderBy(desc(visits.visit_date), desc(visits.created_at))
+    .limit(limit * 4)
+    .all();
+
+  const ownerVillages = database
+    .select({ village: owners.village })
+    .from(owners)
+    .where(eq(owners.deleted, 0))
+    .orderBy(desc(owners.updated_at))
+    .limit(limit * 4)
+    .all();
+
+  return dedupeRecentStrings(
+    [
+      ...visitLocations.map((row) => row.location),
+      ...ownerVillages.map((row) => row.village),
+    ],
+    limit
+  );
+}
+
 export interface VisitWithTotals {
   visit: Visit;
   owner: Owner;

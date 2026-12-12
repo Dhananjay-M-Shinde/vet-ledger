@@ -4,10 +4,12 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Snackbar, Surface, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddPaymentDialog } from '../../components/AddPaymentDialog';
+import { CollectOwnerPaymentDialog } from '../../components/CollectOwnerPaymentDialog';
 import { getOwnerLedger, type OwnerLedger, type VisitSearchRow } from '../../db/queries';
 import { formatINR } from '../../lib/money';
 import { formatIndianMobile, getOwnerInitials } from '../../lib/ownerDisplay';
 import { openPhoneDialer } from '../../lib/phone';
+import { sendDueReminder } from '../../lib/reminders';
 import { COLORS } from '../../lib/theme';
 
 export default function OwnerLedgerScreen() {
@@ -20,7 +22,8 @@ export default function OwnerLedgerScreen() {
   );
   const [selectedVisitForPayment, setSelectedVisitForPayment] =
     useState<VisitSearchRow | null>(null);
-  const [dialError, setDialError] = useState<string | null>(null);
+  const [collectPaymentOpen, setCollectPaymentOpen] = useState(false);
+  const [snackbarMessage, setSnackbarMessage] = useState<string | null>(null);
 
   const reload = useCallback(() => {
     if (!id) {
@@ -72,7 +75,18 @@ export default function OwnerLedgerScreen() {
   const handleCall = async () => {
     const launched = await openPhoneDialer(owner.mobile);
     if (!launched) {
-      setDialError(`Could not open phone dialer for ${owner.mobile}`);
+      setSnackbarMessage(`Could not open phone dialer for ${owner.mobile}`);
+    }
+  };
+
+  const handleSendReminder = async () => {
+    const res = await sendDueReminder(owner.mobile, {
+      ownerName: owner.name,
+      totalPending,
+      unpaidVisits: visits.filter((v) => v.pending > 0),
+    });
+    if (res === 'failed') {
+      setSnackbarMessage('Could not open WhatsApp or share menu');
     }
   };
 
@@ -250,6 +264,29 @@ export default function OwnerLedgerScreen() {
               </Text>
             </View>
           </View>
+
+          {hasPending ? (
+            <View style={styles.collectionActions}>
+              <Button
+                mode="contained"
+                onPress={() => setCollectPaymentOpen(true)}
+                contentStyle={styles.collectBtnContent}
+                labelStyle={styles.collectBtnLabel}
+                style={styles.collectBtn}
+              >
+                Collect Payment
+              </Button>
+              <Pressable
+                onPress={() => {
+                  void handleSendReminder();
+                }}
+                style={({ pressed }) => [styles.remindBtn, pressed && styles.pressed]}
+                accessibilityLabel={`Send payment reminder to ${owner.name}`}
+              >
+                <Text style={styles.remindBtnText}>Remind</Text>
+              </Pressable>
+            </View>
+          ) : null}
         </Surface>
 
         {/* Visit History */}
@@ -375,13 +412,27 @@ export default function OwnerLedgerScreen() {
         />
       ) : null}
 
+      <CollectOwnerPaymentDialog
+        visible={collectPaymentOpen}
+        ownerId={owner.id}
+        ownerName={owner.name}
+        totalPendingRupees={totalPending}
+        unpaidVisitCount={pendingVisitsCount}
+        onDismiss={() => setCollectPaymentOpen(false)}
+        onCollected={() => {
+          setCollectPaymentOpen(false);
+          setSnackbarMessage('Payment recorded');
+          reload();
+        }}
+      />
+
       <Snackbar
-        visible={dialError !== null}
-        onDismiss={() => setDialError(null)}
+        visible={snackbarMessage !== null}
+        onDismiss={() => setSnackbarMessage(null)}
         duration={4000}
         wrapperStyle={{ bottom: Math.max(insets.bottom, 12) }}
       >
-        {dialError ?? ''}
+        {snackbarMessage ?? ''}
       </Snackbar>
     </View>
   );
@@ -630,6 +681,38 @@ const styles = StyleSheet.create({
   statValue: {
     color: COLORS.text,
     fontWeight: '800',
+  },
+  collectionActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 14,
+  },
+  collectBtn: {
+    flex: 1,
+    borderRadius: 12,
+  },
+  collectBtnContent: {
+    minHeight: 48,
+  },
+  collectBtnLabel: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  remindBtn: {
+    minHeight: 48,
+    minWidth: 96,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: COLORS.warningBorder,
+    backgroundColor: COLORS.warningBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  remindBtnText: {
+    color: COLORS.warningText,
+    fontWeight: '700',
+    fontSize: 15,
   },
   sectionHeaderRow: {
     flexDirection: 'row',

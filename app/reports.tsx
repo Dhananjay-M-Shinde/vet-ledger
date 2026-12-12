@@ -1,8 +1,9 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
-import { Button, HelperText, Surface, Text, TextInput } from 'react-native-paper';
+import { Button, HelperText, Surface, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { DateStepperField } from '../components/DateStepperField';
 import { VisitSummaryCard } from '../components/VisitSummaryCard';
 import {
   getReport,
@@ -146,29 +147,21 @@ export default function ReportsScreen() {
 
         {mode === 'custom' ? (
           <View style={styles.customBox}>
-            <View style={styles.customInputsRow}>
-              <View style={styles.customInputWrap}>
-                <TextInput
-                  label="From (YYYY-MM-DD)"
-                  value={customFrom}
-                  onChangeText={setCustomFrom}
-                  mode="outlined"
-                  placeholder={today}
-                  autoCapitalize="none"
-                  outlineStyle={styles.inputOutline}
-                />
-              </View>
-              <View style={styles.customInputWrap}>
-                <TextInput
-                  label="To (YYYY-MM-DD)"
-                  value={customTo}
-                  onChangeText={setCustomTo}
-                  mode="outlined"
-                  placeholder={today}
-                  autoCapitalize="none"
-                  outlineStyle={styles.inputOutline}
-                />
-              </View>
+            <View style={styles.customFieldWrap}>
+              <DateStepperField
+                label="From Date"
+                value={customFrom}
+                onChange={setCustomFrom}
+                showTodayYesterday={false}
+              />
+            </View>
+            <View style={styles.customFieldWrap}>
+              <DateStepperField
+                label="To Date"
+                value={customTo}
+                onChange={setCustomTo}
+                showTodayYesterday={false}
+              />
             </View>
 
             {customError ? (
@@ -355,16 +348,10 @@ const styles = StyleSheet.create({
   customBox: {
     marginTop: 4,
     marginBottom: 8,
-  },
-  customInputsRow: {
-    flexDirection: 'row',
     gap: 10,
   },
-  customInputWrap: {
-    flex: 1,
-  },
-  inputOutline: {
-    borderRadius: 10,
+  customFieldWrap: {
+    marginBottom: 2,
   },
   errorText: {
     fontSize: 13,

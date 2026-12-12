@@ -1,7 +1,7 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Dialog, Divider, Portal, Surface, Text } from 'react-native-paper';
+import { ScrollView, StyleSheet, View, Pressable } from 'react-native';
+import { Button, Dialog, Divider, Portal, Snackbar, Surface, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddPaymentDialog } from '../../components/AddPaymentDialog';
 import {
@@ -11,6 +11,7 @@ import {
   type VisitWithTotals,
 } from '../../db/queries';
 import { formatINR } from '../../lib/money';
+import { openPhoneDialer } from '../../lib/phone';
 import { COLORS } from '../../lib/theme';
 
 function DetailRow({ label, value }: { label: string; value: string }) {
@@ -37,6 +38,7 @@ export default function VisitDetailScreen() {
   const [addPaymentOpen, setAddPaymentOpen] = useState(false);
   const [deleteVisitOpen, setDeleteVisitOpen] = useState(false);
   const [deletePaymentId, setDeletePaymentId] = useState<string | null>(null);
+  const [dialError, setDialError] = useState<string | null>(null);
 
   const reload = useCallback(() => {
     if (!id) {
@@ -160,7 +162,29 @@ export default function VisitDetailScreen() {
           </Button>
         </View>
         <DetailRow label="Owner" value={owner.name} />
-        <DetailRow label="Mobile" value={owner.mobile} />
+        <View style={styles.mobileDetailRow}>
+          <View style={styles.mobileDetailInfo}>
+            <Text variant="bodySmall" style={styles.detailLabel}>
+              Mobile
+            </Text>
+            <Text variant="bodyLarge" style={styles.detailValue}>
+              {owner.mobile}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => {
+              void openPhoneDialer(owner.mobile).then((launched) => {
+                if (!launched) {
+                  setDialError(`Could not open phone dialer for ${owner.mobile}`);
+                }
+              });
+            }}
+            style={({ pressed }) => [styles.callBtn, pressed && styles.callBtnPressed]}
+            accessibilityLabel={`Call ${owner.name}`}
+          >
+            <Text style={styles.callBtnText}>Call</Text>
+          </Pressable>
+        </View>
         {visit.location || owner.village ? (
           <DetailRow label="Village / Location" value={visit.location ?? owner.village ?? ''} />
         ) : null}
@@ -326,6 +350,15 @@ export default function VisitDetailScreen() {
           </Dialog.Actions>
         </Dialog>
       </Portal>
+
+      <Snackbar
+        visible={dialError !== null}
+        onDismiss={() => setDialError(null)}
+        duration={4000}
+        wrapperStyle={{ bottom: Math.max(insets.bottom, 12) }}
+      >
+        {dialError ?? ''}
+      </Snackbar>
     </ScrollView>
   );
 }
@@ -431,6 +464,35 @@ const styles = StyleSheet.create({
   detailValue: {
     color: COLORS.text,
     fontWeight: '500',
+  },
+  mobileDetailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBottom: 10,
+  },
+  mobileDetailInfo: {
+    flex: 1,
+  },
+  callBtn: {
+    minHeight: 44,
+    minWidth: 74,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  callBtnPressed: {
+    opacity: 0.75,
+  },
+  callBtnText: {
+    color: '#134E4A',
+    fontWeight: '700',
+    fontSize: 14,
   },
   paymentsHeader: {
     flexDirection: 'row',

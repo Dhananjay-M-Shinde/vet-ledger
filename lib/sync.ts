@@ -3,10 +3,13 @@ import Storage from 'expo-sqlite/kv-store';
 import {
   getPendingSyncCount,
   getPendingSyncRows,
+  hasLocalData,
   markRowsSynced,
+  restoreBackupData,
   type AppDatabase,
   type SyncTableName,
 } from '../db/queries';
+import type { Owner, Payment, Visit } from '../db/schema';
 import { nowEpochMs } from './dates';
 import { getSupabase } from './supabase';
 
@@ -238,4 +241,237 @@ export async function pushBackup(options: PushBackupOptions = {}): Promise<PushB
   }
 
   return run();
+}
+
+export type RestoreStage = 'checking' | 'owners' | 'visits' | 'payments' | 'saving' | 'done';
+
+export interface RestoreProgress {
+  stage: RestoreStage;
+  message: string;
+  counts: {
+    owners: number;
+    visits: number;
+    payments: number;
+  };
+}
+
+export interface PullRestoreResult {
+  status: 'restored' | 'empty-cloud' | 'skipped-non-empty' | 'skipped' | 'error';
+  counts: {
+    owners: number;
+    visits: number;
+    payments: number;
+  };
+  lastBackupAt?: number;
+  error?: string;
+}
+
+export interface PullRestoreOptions {
+  supabase?: SupabaseClient | null;
+  database?: AppDatabase;
+  now?: () => number;
+  pageSize?: number;
+  persistLastBackup?: boolean;
+  onProgress?: (progress: RestoreProgress) => void;
+}
+
+function mapCloudOwner(row: Record<string, any>): Owner {
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    mobile: String(row.mobile),
+    village: row.village ?? null,
+    created_at: Number(row.created_at),
+    updated_at: Number(row.updated_at),
+    deleted: Number(row.deleted ?? 0),
+    synced_at: row.synced_at === null || row.synced_at === undefined ? null : Number(row.synced_at),
+  };
+}
+
+function mapCloudVisit(row: Record<string, any>): Visit {
+  return {
+    id: String(row.id),
+    owner_id: String(row.owner_id),
+    visit_date: String(row.visit_date),
+    location: row.location ?? null,
+    animal_type: row.animal_type ?? null,
+    animal_count: Number(row.animal_count ?? 1),
+    disease: String(row.disease),
+    treatment: row.treatment ?? null,
+    total_fee: Number(row.total_fee),
+    created_at: Number(row.created_at),
+    updated_at: Number(row.updated_at),
+    deleted: Number(row.deleted ?? 0),
+    synced_at: row.synced_at === null || row.synced_at === undefined ? null : Number(row.synced_at),
+  };
+}
+
+function mapCloudPayment(row: Record<string, any>): Payment {
+  return {
+    id: String(row.id),
+    visit_id: String(row.visit_id),
+    payment_date: String(row.payment_date),
+    amount: Number(row.amount),
+    note: row.note ?? null,
+    created_at: Number(row.created_at),
+    updated_at: Number(row.updated_at),
+    deleted: Number(row.deleted ?? 0),
+    synced_at: row.synced_at === null || row.synced_at === undefined ? null : Number(row.synced_at),
+  };
+}
+
+async function fetchAllFromTable<T>(
+  supabase: SupabaseClient,
+  tableName: SyncTableName,
+  mapper: (row: Record<string, any>) => T,
+  pageSize: number
+): Promise<T[]> {
+  const results: T[] = [];
+  let from = 0;
+
+  while (true) {
+    const to = from + pageSize - 1;
+    const { data, error } = await supabase
+      .from(tableName)
+      .select('*')
+      .order('updated_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to);
+
+    if (error) {
+      throw new Error(`${tableName} restore download failed: ${error.message}`);
+    }
+
+    const batch = (data ?? []) as Array<Record<string, any>>;
+    for (const row of batch) {
+      results.push(mapper(row));
+    }
+
+    if (batch.length < pageSize) {
+      break;
+    }
+    from += pageSize;
+  }
+
+  return results;
+}
+
+/**
+ * Restores all cloud rows (including soft-deleted rows) for the signed-in vet
+ * ONLY when the local SQLite database is empty. Never overwrites a non-empty local DB.
+ */
+export async function pullRestore(options: PullRestoreOptions = {}): Promise<PullRestoreResult> {
+  const supabase = options.supabase !== undefined ? options.supabase : getSupabase();
+  const database = options.database;
+  const nowFn = options.now ?? nowEpochMs;
+  const pageSize = options.pageSize ?? 500;
+  const persistLastBackup = options.persistLastBackup ?? true;
+  const emit = options.onProgress;
+
+  const zeroCounts = { owners: 0, visits: 0, payments: 0 };
+
+  if (!supabase) {
+    return { status: 'skipped', counts: zeroCounts };
+  }
+
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError || !sessionData.session?.user) {
+    return { status: 'skipped', counts: zeroCounts };
+  }
+
+  emit?.({
+    stage: 'checking',
+    message: 'Checking local database...',
+    counts: zeroCounts,
+  });
+
+  if (hasLocalData(database)) {
+    return { status: 'skipped-non-empty', counts: zeroCounts };
+  }
+
+  try {
+    emit?.({
+      stage: 'owners',
+      message: 'Downloading owners...',
+      counts: zeroCounts,
+    });
+    const cloudOwners = await fetchAllFromTable(supabase, 'owners', mapCloudOwner, pageSize);
+
+    emit?.({
+      stage: 'visits',
+      message: 'Downloading visits...',
+      counts: { owners: cloudOwners.length, visits: 0, payments: 0 },
+    });
+    const cloudVisits = await fetchAllFromTable(supabase, 'visits', mapCloudVisit, pageSize);
+
+    emit?.({
+      stage: 'payments',
+      message: 'Downloading payments...',
+      counts: { owners: cloudOwners.length, visits: cloudVisits.length, payments: 0 },
+    });
+    const cloudPayments = await fetchAllFromTable(
+      supabase,
+      'payments',
+      mapCloudPayment,
+      pageSize
+    );
+
+    const counts = {
+      owners: cloudOwners.length,
+      visits: cloudVisits.length,
+      payments: cloudPayments.length,
+    };
+
+    if (counts.owners === 0 && counts.visits === 0 && counts.payments === 0) {
+      emit?.({
+        stage: 'done',
+        message: 'No cloud backup found yet.',
+        counts,
+      });
+      return { status: 'empty-cloud', counts };
+    }
+
+    emit?.({
+      stage: 'saving',
+      message: 'Saving restored records locally...',
+      counts,
+    });
+
+    const restoreTime = nowFn();
+    const insertResult = restoreBackupData(
+      {
+        owners: cloudOwners,
+        visits: cloudVisits,
+        payments: cloudPayments,
+        syncedAt: restoreTime,
+      },
+      database
+    );
+
+    if (!insertResult.restored) {
+      return { status: 'skipped-non-empty', counts: zeroCounts };
+    }
+
+    if (persistLastBackup) {
+      await setLastBackupAt(restoreTime);
+    }
+
+    emit?.({
+      stage: 'done',
+      message: 'Restore complete!',
+      counts: insertResult.counts,
+    });
+
+    return {
+      status: 'restored',
+      counts: insertResult.counts,
+      lastBackupAt: restoreTime,
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      counts: zeroCounts,
+      error: err instanceof Error ? err.message : 'Restore failed',
+    };
+  }
 }

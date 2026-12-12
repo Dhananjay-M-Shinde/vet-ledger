@@ -35,7 +35,7 @@ export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { loading: authLoading, user } = useAuth();
-  const { pendingCount, syncing, backupNow } = useSync();
+  const { pendingCount, syncing, restoreRevision, backupNow } = useSync();
   const { savedAt, deletedAt, ownerName } = useLocalSearchParams<{
     savedAt?: string;
     deletedAt?: string;
@@ -55,6 +55,12 @@ export default function HomeScreen() {
       refresh();
     }, [refresh])
   );
+
+  useEffect(() => {
+    if (restoreRevision > 0) {
+      refresh();
+    }
+  }, [restoreRevision, refresh]);
 
   useEffect(() => {
     if (savedAt) {

@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Pressable, Text, View } from 'react-native';
 import { PaperProvider } from 'react-native-paper';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { RestoreProgressModal } from '../components/RestoreProgressModal';
 import { db } from '../db/client';
 import migrations from '../db/migrations/migrations';
 import { AuthProvider } from '../lib/auth';
@@ -87,6 +88,7 @@ export default function RootLayout() {
           <SyncProvider>
             <StatusBar style="light" />
             <RootStack />
+            <RestoreProgressModal />
           </SyncProvider>
         </AuthProvider>
       </PaperProvider>

@@ -8,14 +8,18 @@ import {
   addPayment,
   createVisit,
   getPendingSyncCount,
+  getReport,
+  listPendingByOwner,
   markRowsSynced,
+  restoreBackupData,
+  softDeletePayment,
   softDeleteVisit,
   type AppDatabase,
 } from '../db/queries';
 import * as schema from '../db/schema';
 import { owners, payments, visits } from '../db/schema';
 import { rupeesToPaise } from '../lib/money';
-import { computeBackoffMs, pushBackup } from '../lib/sync';
+import { computeBackoffMs, pullRestore, pushBackup, type RestoreStage } from '../lib/sync';
 
 jest.mock('expo-crypto', () => ({
   randomUUID: () => globalThis.crypto.randomUUID(),
@@ -57,15 +61,27 @@ function createFakeSupabase(options?: {
       }),
     },
     from: (tableName: keyof CloudStore) => ({
-      select: (_cols: string) => ({
-        in: async (_col: string, ids: string[]) => {
-          const rows = ids
-            .map((id) => store[tableName].get(id))
-            .filter(Boolean)
-            .map((r) => ({ id: r!.id, updated_at: r!.updated_at }));
-          return { data: rows, error: null };
-        },
-      }),
+      select: (_cols: string) => {
+        const makeOrderedQuery = () => ({
+          order: () => makeOrderedQuery(),
+          range: async (fromIdx: number, toIdx: number) => {
+            const allRows = Array.from(store[tableName].values())
+              .sort((a, b) => Number(a.updated_at) - Number(b.updated_at))
+              .map((row) => ({ ...row, vet_id: 'vet-1' }));
+            return { data: allRows.slice(fromIdx, toIdx + 1), error: null };
+          },
+        });
+        return {
+          ...makeOrderedQuery(),
+          in: async (_col: string, ids: string[]) => {
+            const rows = ids
+              .map((id) => store[tableName].get(id))
+              .filter(Boolean)
+              .map((r) => ({ id: r!.id, updated_at: r!.updated_at }));
+            return { data: rows, error: null };
+          },
+        };
+      },
       upsert: async (rows: Array<Record<string, any>>) => {
         if (options?.failTable === tableName) {
           return { error: { message: `Simulated ${tableName} network failure` } };
@@ -311,5 +327,161 @@ describe('lib/sync pushBackup', () => {
     });
     expect(res.status).toBe('skipped');
     expect(res.remainingCount).toBe(2);
+  });
+
+  test('pullRestore restores all rows (including soft-deleted) to an empty DB and matches totals', async () => {
+    const v1 = createVisit(
+      {
+        ownerName: 'Ramesh Patil',
+        mobile: '9876543210',
+        village: 'Baramati',
+        visitDate: '2026-12-08',
+        disease: 'Mastitis',
+        totalFee: rupeesToPaise(1500),
+        received: rupeesToPaise(500),
+      },
+      db
+    );
+    const extraPay = addPayment(
+      { visitId: v1.visitId, amount: rupeesToPaise(250), paymentDate: '2026-12-09' },
+      db
+    );
+    createVisit(
+      {
+        ownerName: 'Suresh Kale',
+        mobile: '9822001122',
+        village: 'Phaltan',
+        visitDate: '2026-12-10',
+        disease: 'Fever',
+        totalFee: rupeesToPaise(900),
+      },
+      db
+    );
+    const vDeleted = createVisit(
+      {
+        ownerName: 'Deleted Case',
+        mobile: '9833001122',
+        visitDate: '2026-12-11',
+        disease: 'Checkup',
+        totalFee: rupeesToPaise(400),
+        received: rupeesToPaise(100),
+      },
+      db
+    );
+    softDeletePayment(extraPay.paymentId, db);
+    softDeleteVisit(vDeleted.visitId, db);
+
+    const originalReport = getReport('2026-12-01', '2026-12-12', db);
+    const originalPending = listPendingByOwner(db);
+
+    const { client, store } = createFakeSupabase();
+    const pushRes = await pushBackup({
+      supabase: client,
+      database: db,
+      persistLastBackup: false,
+    });
+    expect(pushRes.status).toBe('synced');
+    expect(store.owners.size).toBe(3);
+    expect(store.visits.size).toBe(3);
+    expect(store.payments.size).toBe(3);
+
+    // Simulate fresh install with empty SQLite database
+    const freshSqlite = new sqlModule.Database();
+    freshSqlite.run('PRAGMA foreign_keys = ON;');
+    for (const entry of migrations.journal.entries) {
+      const key = `m${entry.idx.toString().padStart(4, '0')}` as keyof typeof migrations.migrations;
+      const sqlText = migrations.migrations[key];
+      for (const statement of sqlText.split('--> statement-breakpoint')) {
+        const trimmed = statement.trim();
+        if (trimmed) {
+          freshSqlite.run(trimmed);
+        }
+      }
+    }
+    const freshDb = drizzle(freshSqlite, { schema });
+
+    try {
+      const stages: RestoreStage[] = [];
+      const restoreRes = await pullRestore({
+        supabase: client,
+        database: freshDb,
+        pageSize: 2,
+        persistLastBackup: false,
+        onProgress: (p) => stages.push(p.stage),
+      });
+
+      expect(restoreRes.status).toBe('restored');
+      expect(restoreRes.counts).toEqual({ owners: 3, visits: 3, payments: 3 });
+      expect(stages).toEqual(['checking', 'owners', 'visits', 'payments', 'saving', 'done']);
+      expect(getPendingSyncCount(freshDb)).toBe(0);
+
+      // Soft-deleted rows are preserved locally
+      expect(freshDb.select().from(visits).all()).toHaveLength(3);
+      expect(freshDb.select().from(payments).all()).toHaveLength(3);
+
+      // Totals match original device 100%
+      expect(getReport('2026-12-01', '2026-12-12', freshDb)).toEqual(originalReport);
+      expect(listPendingByOwner(freshDb)).toEqual(originalPending);
+    } finally {
+      freshSqlite.close();
+    }
+  });
+
+  test('pullRestore and restoreBackupData never overwrite a non-empty local database', async () => {
+    const { client, store } = createFakeSupabase();
+    store.owners.set('cloud-owner-1', {
+      id: globalThis.crypto.randomUUID(),
+      name: 'Cloud Owner',
+      mobile: '9999988888',
+      village: null,
+      created_at: 1000,
+      updated_at: 1000,
+      deleted: 0,
+      synced_at: 1000,
+    });
+
+    // Local DB already has one visit
+    createVisit(
+      {
+        ownerName: 'Local Owner',
+        mobile: '9811111111',
+        visitDate: '2026-12-12',
+        disease: 'Checkup',
+        totalFee: rupeesToPaise(500),
+      },
+      db
+    );
+
+    const restoreRes = await pullRestore({
+      supabase: client,
+      database: db,
+      persistLastBackup: false,
+    });
+    expect(restoreRes.status).toBe('skipped-non-empty');
+    expect(db.select().from(owners).all()).toHaveLength(1);
+    expect(db.select().from(owners).all()[0]?.name).toBe('Local Owner');
+
+    const directGuard = restoreBackupData(
+      {
+        owners: Array.from(store.owners.values()) as schema.Owner[],
+        visits: [],
+        payments: [],
+        syncedAt: Date.now(),
+      },
+      db
+    );
+    expect(directGuard.restored).toBe(false);
+    expect(directGuard.reason).toBe('local-not-empty');
+  });
+
+  test('pullRestore returns empty-cloud when cloud has no rows for signed-in vet', async () => {
+    const { client } = createFakeSupabase();
+    const res = await pullRestore({
+      supabase: client,
+      database: db,
+      persistLastBackup: false,
+    });
+    expect(res.status).toBe('empty-cloud');
+    expect(res.counts).toEqual({ owners: 0, visits: 0, payments: 0 });
   });
 });

@@ -8,13 +8,16 @@ import {
   type ReactNode,
 } from 'react';
 import { AppState } from 'react-native';
-import { getPendingSyncCount, subscribeToDbWrites } from '../db/queries';
+import { getPendingSyncCount, hasLocalData, subscribeToDbWrites } from '../db/queries';
 import { useAuth } from './auth';
 import {
   computeBackoffMs,
   getLastBackupAt,
+  pullRestore,
   pushBackup,
+  type PullRestoreResult,
   type PushBackupResult,
+  type RestoreProgress,
 } from './sync';
 
 const PERIODIC_SYNC_INTERVAL_MS = 30000;
@@ -24,7 +27,13 @@ export interface SyncContextValue {
   syncing: boolean;
   lastBackupAt: number | null;
   lastError: string | null;
+  restoring: boolean;
+  restoreProgress: RestoreProgress | null;
+  restoreError: string | null;
+  restoreRevision: number;
   backupNow: () => Promise<PushBackupResult>;
+  retryRestore: () => Promise<PullRestoreResult>;
+  dismissRestoreError: () => void;
 }
 
 const SyncContext = createContext<SyncContextValue>({
@@ -32,7 +41,16 @@ const SyncContext = createContext<SyncContextValue>({
   syncing: false,
   lastBackupAt: null,
   lastError: null,
+  restoring: false,
+  restoreProgress: null,
+  restoreError: null,
+  restoreRevision: 0,
   backupNow: async () => ({ status: 'skipped', uploadedCount: 0, remainingCount: 0 }),
+  retryRestore: async () => ({
+    status: 'skipped',
+    counts: { owners: 0, visits: 0, payments: 0 },
+  }),
+  dismissRestoreError: () => {},
 });
 
 export function SyncProvider({ children }: { children: ReactNode }) {
@@ -41,6 +59,11 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const [syncing, setSyncing] = useState(false);
   const [lastBackupAt, setLastBackupAtState] = useState<number | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
+
+  const [restoring, setRestoring] = useState(false);
+  const [restoreProgress, setRestoreProgress] = useState<RestoreProgress | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [restoreRevision, setRestoreRevision] = useState(0);
 
   const failureAttemptRef = useRef(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -113,30 +136,94 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     return result;
   }, [clearRetryTimer, user]);
 
-  // Trigger on app start / when user signs in.
+  const runRestore = useCallback(async (): Promise<PullRestoreResult> => {
+    if (!user) {
+      return { status: 'skipped', counts: { owners: 0, visits: 0, payments: 0 } };
+    }
+
+    if (hasLocalData()) {
+      return { status: 'skipped-non-empty', counts: { owners: 0, visits: 0, payments: 0 } };
+    }
+
+    if (mountedRef.current) {
+      setRestoring(true);
+      setRestoreError(null);
+      setRestoreProgress({
+        stage: 'checking',
+        message: 'Checking cloud backup...',
+        counts: { owners: 0, visits: 0, payments: 0 },
+      });
+    }
+
+    const result = await pullRestore({
+      onProgress: (progress) => {
+        if (mountedRef.current) {
+          setRestoreProgress(progress);
+        }
+      },
+    });
+
+    if (!mountedRef.current) {
+      return result;
+    }
+
+    setRestoring(false);
+
+    if (result.status === 'restored') {
+      setRestoreError(null);
+      setPendingCount(getPendingSyncCount());
+      setRestoreRevision((rev) => rev + 1);
+      if (result.lastBackupAt !== undefined) {
+        setLastBackupAtState(result.lastBackupAt);
+      }
+    } else if (result.status === 'error') {
+      setRestoreError(result.error ?? 'Could not restore backup');
+    }
+
+    return result;
+  }, [user]);
+
+  const dismissRestoreError = useCallback(() => {
+    setRestoreError(null);
+    setRestoreProgress(null);
+  }, []);
+
+  // Trigger on app start / when user signs in:
+  // If local DB is empty, restore first; otherwise push local changes.
   useEffect(() => {
     if (authLoading) {
       return;
     }
     setPendingCount(getPendingSyncCount());
     if (user) {
-      void runPush();
+      if (!hasLocalData()) {
+        void runRestore().then((res) => {
+          if (mountedRef.current && res.status === 'skipped-non-empty') {
+            void runPush();
+          }
+        });
+      } else {
+        void runPush();
+      }
     } else {
       failureAttemptRef.current = 0;
       clearRetryTimer();
       setLastError(null);
+      setRestoring(false);
+      setRestoreError(null);
+      setRestoreProgress(null);
     }
-  }, [authLoading, user, runPush, clearRetryTimer]);
+  }, [authLoading, user, runPush, runRestore, clearRetryTimer]);
 
   // Trigger after every local database write (create, update, payment, soft delete).
   useEffect(() => {
     return subscribeToDbWrites(() => {
       setPendingCount(getPendingSyncCount());
-      if (user) {
+      if (user && !restoring) {
         void runPush();
       }
     });
-  }, [user, runPush]);
+  }, [user, restoring, runPush]);
 
   // Trigger on app foreground and periodic timer while active and signed in.
   useEffect(() => {
@@ -145,15 +232,15 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     }
 
     const appStateSub = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') {
+      if (nextState === 'active' && !restoring) {
         void runPush();
-      } else {
+      } else if (nextState !== 'active') {
         clearRetryTimer();
       }
     });
 
     const intervalId = setInterval(() => {
-      if (AppState.currentState === 'active') {
+      if (AppState.currentState === 'active' && !restoring) {
         void runPush();
       }
     }, PERIODIC_SYNC_INTERVAL_MS);
@@ -162,7 +249,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       appStateSub.remove();
       clearInterval(intervalId);
     };
-  }, [user, runPush, clearRetryTimer]);
+  }, [user, restoring, runPush, clearRetryTimer]);
 
   return (
     <SyncContext.Provider
@@ -171,7 +258,13 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         syncing,
         lastBackupAt,
         lastError,
+        restoring,
+        restoreProgress,
+        restoreError,
+        restoreRevision,
         backupNow: runPush,
+        retryRestore: runRestore,
+        dismissRestoreError,
       }}
     >
       {children}

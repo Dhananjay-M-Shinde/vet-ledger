@@ -1015,3 +1015,84 @@ export function markRowsSynced(
     .where(and(inArray(table.id, ids), lte(table.updated_at, cutoffMs)))
     .run();
 }
+
+export interface RestoreBackupPayload {
+  owners: Owner[];
+  visits: Visit[];
+  payments: Payment[];
+  syncedAt: number;
+}
+
+export interface RestoreBackupResult {
+  restored: boolean;
+  reason?: 'local-not-empty';
+  counts: {
+    owners: number;
+    visits: number;
+    payments: number;
+  };
+}
+
+function insertInChunks<T extends Record<string, unknown>>(
+  tx: DbTx,
+  table: typeof owners | typeof visits | typeof payments,
+  rows: T[],
+  chunkSize = 50
+): void {
+  for (let i = 0; i < rows.length; i += chunkSize) {
+    const chunk = rows.slice(i, i + chunkSize);
+    tx.insert(table)
+      .values(chunk as never[])
+      .run();
+  }
+}
+
+/**
+ * Restores downloaded cloud rows into an empty local SQLite database inside one transaction.
+ * Refuses to overwrite if the local database already contains any data.
+ */
+export function restoreBackupData(
+  payload: RestoreBackupPayload,
+  database: AppDatabase = getDefaultDb()
+): RestoreBackupResult {
+  const result = database.transaction((tx) => {
+    if (hasLocalData(tx as unknown as AppDatabase)) {
+      return {
+        restored: false,
+        reason: 'local-not-empty' as const,
+        counts: { owners: 0, visits: 0, payments: 0 },
+      };
+    }
+
+    const syncedOwners: Owner[] = payload.owners.map((row) => ({
+      ...row,
+      synced_at: Math.max(payload.syncedAt, row.updated_at),
+    }));
+    const syncedVisits: Visit[] = payload.visits.map((row) => ({
+      ...row,
+      synced_at: Math.max(payload.syncedAt, row.updated_at),
+    }));
+    const syncedPayments: Payment[] = payload.payments.map((row) => ({
+      ...row,
+      synced_at: Math.max(payload.syncedAt, row.updated_at),
+    }));
+
+    insertInChunks(tx, owners, syncedOwners);
+    insertInChunks(tx, visits, syncedVisits);
+    insertInChunks(tx, payments, syncedPayments);
+
+    return {
+      restored: true,
+      counts: {
+        owners: syncedOwners.length,
+        visits: syncedVisits.length,
+        payments: syncedPayments.length,
+      },
+    };
+  });
+
+  if (result.restored) {
+    notifyDbWrite();
+  }
+  return result;
+}

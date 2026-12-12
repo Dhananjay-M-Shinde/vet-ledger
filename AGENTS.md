@@ -1,7 +1,7 @@
 Always read @docs/SPEC.md before making any change, and follow it exactly.
 
 - Use TypeScript strict mode.
-- Store all money as integer paise. Never use floats.
+- Store all money as integer rupees (whole rupees only). Never use floats.
 - Compute pending amounts; never store them.
 - Use UUIDs for ids and soft deletes (deleted flag).
 - Local SQLite is the source of truth. Never block the UI on the network.

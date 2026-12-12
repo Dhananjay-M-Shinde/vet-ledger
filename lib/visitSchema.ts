@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { normalizeMobile } from '../db/queries';
 import { isValidDateString } from './dates';
-import { formatINR, rupeesToPaise } from './money';
+import { formatINR, parseRupees } from './money';
 
 export interface VisitFormValues {
   visitDate: string;
@@ -17,36 +17,36 @@ export interface VisitFormValues {
 }
 
 /**
- * Parses a rupee form string to non-negative integer paise, returning null if invalid.
- * Blank string returns defaultPaise (default: null).
+ * Parses a rupee form string to non-negative integer rupees, returning null if invalid.
+ * Blank string returns defaultRupees (default: null).
  */
-export function tryParseRupeesToPaise(
+export function tryParseRupees(
   raw: string,
-  defaultPaise: number | null = null
+  defaultRupees: number | null = null
 ): number | null {
   const trimmed = raw.trim();
   if (!trimmed) {
-    return defaultPaise;
+    return defaultRupees;
   }
   try {
-    const paise = rupeesToPaise(trimmed);
-    return paise >= 0 ? paise : null;
+    const rupees = parseRupees(trimmed);
+    return rupees >= 0 ? rupees : null;
   } catch {
     return null;
   }
 }
 
 /**
- * Computes live remaining paise from raw form strings.
+ * Computes live remaining rupees from raw form strings.
  * Returns null if totalFee is missing/invalid or received is invalid.
  */
-export function computeRemainingPaise(totalFeeRaw: string, receivedRaw: string): number | null {
-  const totalPaise = tryParseRupeesToPaise(totalFeeRaw, null);
-  const receivedPaise = tryParseRupeesToPaise(receivedRaw, 0);
-  if (totalPaise === null || receivedPaise === null) {
+export function computeRemainingRupees(totalFeeRaw: string, receivedRaw: string): number | null {
+  const totalRupees = tryParseRupees(totalFeeRaw, null);
+  const receivedRupees = tryParseRupees(receivedRaw, 0);
+  if (totalRupees === null || receivedRupees === null) {
     return null;
   }
-  return totalPaise - receivedPaise;
+  return totalRupees - receivedRupees;
 }
 
 export const visitFormSchema = z
@@ -94,20 +94,20 @@ export const visitFormSchema = z
       .string()
       .trim()
       .min(1, 'Total fee is required')
-      .refine((val) => tryParseRupeesToPaise(val, null) !== null, {
-        message: 'Enter a valid fee amount',
+      .refine((val) => tryParseRupees(val, null) !== null, {
+        message: 'Enter a whole rupee amount (no decimals)',
       }),
     received: z
       .string()
       .trim()
-      .refine((val) => tryParseRupeesToPaise(val, 0) !== null, {
-        message: 'Enter a valid received amount',
+      .refine((val) => tryParseRupees(val, 0) !== null, {
+        message: 'Enter a whole rupee amount (no decimals)',
       }),
   })
   .superRefine((data, ctx) => {
-    const totalPaise = tryParseRupeesToPaise(data.totalFee, null);
-    const receivedPaise = tryParseRupeesToPaise(data.received, 0);
-    if (totalPaise !== null && receivedPaise !== null && receivedPaise > totalPaise) {
+    const totalRupees = tryParseRupees(data.totalFee, null);
+    const receivedRupees = tryParseRupees(data.received, 0);
+    if (totalRupees !== null && receivedRupees !== null && receivedRupees > totalRupees) {
       ctx.addIssue({
         code: 'custom',
         path: ['received'],
@@ -116,17 +116,17 @@ export const visitFormSchema = z
     }
   });
 
-export function createVisitFormSchema(minTotalFeePaise = 0) {
+export function createVisitFormSchema(minTotalFeeRupees = 0) {
   return visitFormSchema.superRefine((data, ctx) => {
-    if (minTotalFeePaise <= 0) {
+    if (minTotalFeeRupees <= 0) {
       return;
     }
-    const totalPaise = tryParseRupeesToPaise(data.totalFee, null);
-    if (totalPaise !== null && totalPaise < minTotalFeePaise) {
+    const totalRupees = tryParseRupees(data.totalFee, null);
+    if (totalRupees !== null && totalRupees < minTotalFeeRupees) {
       ctx.addIssue({
         code: 'custom',
         path: ['totalFee'],
-        message: `Total fee cannot be less than already received (${formatINR(minTotalFeePaise)})`,
+        message: `Total fee cannot be less than already received (${formatINR(minTotalFeeRupees)})`,
       });
     }
   });

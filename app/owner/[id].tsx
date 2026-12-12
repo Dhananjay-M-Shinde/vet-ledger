@@ -246,7 +246,7 @@ export default function OwnerLedgerScreen() {
         <AddPaymentDialog
           visible={true}
           visitId={selectedVisitForPayment.visitId}
-          pendingPaise={selectedVisitForPayment.pending}
+          pendingRupees={selectedVisitForPayment.pending}
           onDismiss={() => setSelectedVisitForPayment(null)}
           onAdded={() => {
             setSelectedVisitForPayment(null);

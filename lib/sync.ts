@@ -55,6 +55,10 @@ export async function setLastBackupAt(timestampMs: number): Promise<void> {
   await Storage.setItemAsync(LAST_BACKUP_KEY, String(timestampMs));
 }
 
+export async function clearLastBackupAt(): Promise<void> {
+  await Storage.removeItemAsync(LAST_BACKUP_KEY);
+}
+
 interface SyncableRow {
   id: string;
   updated_at: number;

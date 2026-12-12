@@ -18,7 +18,7 @@ import {
 } from '../db/queries';
 import * as schema from '../db/schema';
 import { owners, payments, visits } from '../db/schema';
-import { rupeesToPaise } from '../lib/money';
+import { parseRupees } from '../lib/money';
 import { computeBackoffMs, pullRestore, pushBackup, type RestoreStage } from '../lib/sync';
 
 jest.mock('expo-crypto', () => ({
@@ -135,12 +135,12 @@ describe('lib/sync pushBackup', () => {
         village: 'Baramati',
         visitDate: '2026-12-10',
         disease: 'Mastitis',
-        totalFee: rupeesToPaise(1000),
-        received: rupeesToPaise(400),
+        totalFee: parseRupees(1000),
+        received: parseRupees(400),
       },
       db
     );
-    addPayment({ visitId: v1.visitId, amount: rupeesToPaise(200), paymentDate: '2026-12-11' }, db);
+    addPayment({ visitId: v1.visitId, amount: parseRupees(200), paymentDate: '2026-12-11' }, db);
 
     // 1 owner + 1 visit + 2 payments = 4 rows pending
     expect(getPendingSyncCount(db)).toBe(4);
@@ -196,7 +196,7 @@ describe('lib/sync pushBackup', () => {
         mobile: '9822001122',
         visitDate: '2026-12-10',
         disease: 'Fever',
-        totalFee: rupeesToPaise(800),
+        totalFee: parseRupees(800),
       },
       db
     );
@@ -232,8 +232,8 @@ describe('lib/sync pushBackup', () => {
         mobile: '9000000001',
         visitDate: '2026-12-10',
         disease: 'D1',
-        totalFee: rupeesToPaise(500),
-        received: rupeesToPaise(100),
+        totalFee: parseRupees(500),
+        received: parseRupees(100),
       },
       db
     );
@@ -243,7 +243,7 @@ describe('lib/sync pushBackup', () => {
         mobile: '9000000002',
         visitDate: '2026-12-10',
         disease: 'D2',
-        totalFee: rupeesToPaise(600),
+        totalFee: parseRupees(600),
       },
       db
     );
@@ -253,7 +253,7 @@ describe('lib/sync pushBackup', () => {
         mobile: '9000000003',
         visitDate: '2026-12-10',
         disease: 'D3',
-        totalFee: rupeesToPaise(700),
+        totalFee: parseRupees(700),
       },
       db
     );
@@ -314,7 +314,7 @@ describe('lib/sync pushBackup', () => {
         mobile: '9111122222',
         visitDate: '2026-12-10',
         disease: 'Checkup',
-        totalFee: rupeesToPaise(300),
+        totalFee: parseRupees(300),
       },
       db
     );
@@ -337,13 +337,13 @@ describe('lib/sync pushBackup', () => {
         village: 'Baramati',
         visitDate: '2026-12-08',
         disease: 'Mastitis',
-        totalFee: rupeesToPaise(1500),
-        received: rupeesToPaise(500),
+        totalFee: parseRupees(1500),
+        received: parseRupees(500),
       },
       db
     );
     const extraPay = addPayment(
-      { visitId: v1.visitId, amount: rupeesToPaise(250), paymentDate: '2026-12-09' },
+      { visitId: v1.visitId, amount: parseRupees(250), paymentDate: '2026-12-09' },
       db
     );
     createVisit(
@@ -353,7 +353,7 @@ describe('lib/sync pushBackup', () => {
         village: 'Phaltan',
         visitDate: '2026-12-10',
         disease: 'Fever',
-        totalFee: rupeesToPaise(900),
+        totalFee: parseRupees(900),
       },
       db
     );
@@ -363,8 +363,8 @@ describe('lib/sync pushBackup', () => {
         mobile: '9833001122',
         visitDate: '2026-12-11',
         disease: 'Checkup',
-        totalFee: rupeesToPaise(400),
-        received: rupeesToPaise(100),
+        totalFee: parseRupees(400),
+        received: parseRupees(100),
       },
       db
     );
@@ -447,7 +447,7 @@ describe('lib/sync pushBackup', () => {
         mobile: '9811111111',
         visitDate: '2026-12-12',
         disease: 'Checkup',
-        totalFee: rupeesToPaise(500),
+        totalFee: parseRupees(500),
       },
       db
     );

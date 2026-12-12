@@ -5,14 +5,17 @@ import initSqlJs, { type Database as SqlJsNativeDatabase } from 'sql.js';
 import migrations from '../db/migrations/migrations';
 import {
   addPayment,
+  clearLocalData,
   createVisit,
   getOwnerLedger,
+  getPendingSyncCount,
   getReport,
   getVisitWithTotals,
   hasLocalData,
   listPendingByOwner,
   listRecentVisits,
   listVisitsInRange,
+  markRowsSynced,
   normalizeMobile,
   searchVisits,
   searchOwners,
@@ -23,7 +26,7 @@ import {
 } from '../db/queries';
 import * as schema from '../db/schema';
 import { owners, payments, visits } from '../db/schema';
-import { rupeesToPaise } from '../lib/money';
+import { parseRupees } from '../lib/money';
 
 jest.mock('expo-crypto', () => ({
   randomUUID: () => globalThis.crypto.randomUUID(),
@@ -79,8 +82,8 @@ describe('db/queries', () => {
         animalCount: 2,
         disease: 'Mastitis',
         treatment: 'Antibiotic course',
-        totalFee: rupeesToPaise(1500),
-        received: rupeesToPaise(500),
+        totalFee: parseRupees(1500),
+        received: parseRupees(500),
       },
       db
     );
@@ -91,15 +94,15 @@ describe('db/queries', () => {
 
     const details = getVisitWithTotals(result.visitId, db);
     expect(details).not.toBeNull();
-    expect(details?.total).toBe(150000);
-    expect(details?.paid).toBe(50000);
-    expect(details?.pending).toBe(100000);
+    expect(details?.total).toBe(1500);
+    expect(details?.paid).toBe(500);
+    expect(details?.pending).toBe(1000);
     expect(details?.owner.mobile).toBe('9876543210');
     expect(details?.owner.created_at).toBe(details?.owner.updated_at);
     expect(details?.visit.synced_at).toBeNull();
     expect(details?.payments).toHaveLength(1);
     expect(details?.payments[0]?.payment_date).toBe('2026-12-10');
-    expect(details?.payments[0]?.amount).toBe(50000);
+    expect(details?.payments[0]?.amount).toBe(500);
   });
 
   test('createVisit skips payment row when received is 0 and rejects received > totalFee', () => {
@@ -109,7 +112,7 @@ describe('db/queries', () => {
         mobile: '9822001122',
         visitDate: '2026-12-10',
         disease: 'Fever',
-        totalFee: rupeesToPaise(800),
+        totalFee: parseRupees(800),
         received: 0,
       },
       db
@@ -118,7 +121,7 @@ describe('db/queries', () => {
     expect(zeroPay.paymentId).toBeNull();
     const details = getVisitWithTotals(zeroPay.visitId, db);
     expect(details?.paid).toBe(0);
-    expect(details?.pending).toBe(80000);
+    expect(details?.pending).toBe(800);
     expect(details?.payments).toHaveLength(0);
 
     expect(() =>
@@ -128,8 +131,8 @@ describe('db/queries', () => {
           mobile: '9822001122',
           visitDate: '2026-12-10',
           disease: 'Fever',
-          totalFee: rupeesToPaise(800),
-          received: rupeesToPaise(900),
+          totalFee: parseRupees(800),
+          received: parseRupees(900),
         },
         db
       )
@@ -144,7 +147,7 @@ describe('db/queries', () => {
         village: 'Phaltan',
         visitDate: '2026-12-08',
         disease: 'FMD',
-        totalFee: rupeesToPaise(1000),
+        totalFee: parseRupees(1000),
       },
       db
     );
@@ -156,7 +159,7 @@ describe('db/queries', () => {
         village: 'Phaltan',
         visitDate: '2026-12-09',
         disease: 'Checkup',
-        totalFee: rupeesToPaise(500),
+        totalFee: parseRupees(500),
       },
       db
     );
@@ -173,7 +176,7 @@ describe('db/queries', () => {
         mobile: '9123456789',
         visitDate: '2026-12-08',
         disease: 'Checkup',
-        totalFee: rupeesToPaise(500),
+        totalFee: parseRupees(500),
       },
       db
     );
@@ -207,7 +210,7 @@ describe('db/queries', () => {
         mobile: '9123456789',
         visitDate: '2026-12-09',
         disease: 'Vaccination',
-        totalFee: rupeesToPaise(300),
+        totalFee: parseRupees(300),
       },
       db
     );
@@ -221,8 +224,8 @@ describe('db/queries', () => {
         mobile: '9765432109',
         visitDate: '2026-12-10',
         disease: 'Bloat',
-        totalFee: rupeesToPaise(1200),
-        received: rupeesToPaise(200),
+        totalFee: parseRupees(1200),
+        received: parseRupees(200),
       },
       db
     );
@@ -234,23 +237,23 @@ describe('db/queries', () => {
       addPayment({ visitId, amount: -100, paymentDate: '2026-12-11' }, db)
     ).toThrow();
     expect(() =>
-      addPayment({ visitId, amount: rupeesToPaise(1000.01), paymentDate: '2026-12-11' }, db)
+      addPayment({ visitId, amount: parseRupees(1001), paymentDate: '2026-12-11' }, db)
     ).toThrow('Payment amount exceeds pending balance');
 
     const pay1 = addPayment(
-      { visitId, amount: rupeesToPaise(400), paymentDate: '2026-12-11', note: 'Cash' },
+      { visitId, amount: parseRupees(400), paymentDate: '2026-12-11', note: 'Cash' },
       db
     );
-    expect(pay1.pendingAfter).toBe(rupeesToPaise(600));
+    expect(pay1.pendingAfter).toBe(parseRupees(600));
 
     const pay2 = addPayment(
-      { visitId, amount: rupeesToPaise(600), paymentDate: '2026-12-12', note: 'UPI' },
+      { visitId, amount: parseRupees(600), paymentDate: '2026-12-12', note: 'UPI' },
       db
     );
     expect(pay2.pendingAfter).toBe(0);
 
     const details = getVisitWithTotals(visitId, db);
-    expect(details?.paid).toBe(rupeesToPaise(1200));
+    expect(details?.paid).toBe(parseRupees(1200));
     expect(details?.pending).toBe(0);
 
     expect(() =>
@@ -267,20 +270,20 @@ describe('db/queries', () => {
         village: 'Indapur',
         visitDate: '2026-12-01',
         disease: 'A1',
-        totalFee: rupeesToPaise(1500),
-        received: rupeesToPaise(500),
+        totalFee: parseRupees(1500),
+        received: parseRupees(500),
       },
       db
     );
-    addPayment({ visitId: a1.visitId, amount: rupeesToPaise(200), paymentDate: '2026-12-02' }, db);
+    addPayment({ visitId: a1.visitId, amount: parseRupees(200), paymentDate: '2026-12-02' }, db);
     createVisit(
       {
         ownerName: 'Owner A',
         mobile: '9000000001',
         visitDate: '2026-12-03',
         disease: 'A2',
-        totalFee: rupeesToPaise(400),
-        received: rupeesToPaise(400),
+        totalFee: parseRupees(400),
+        received: parseRupees(400),
       },
       db
     );
@@ -293,7 +296,7 @@ describe('db/queries', () => {
         village: 'Daund',
         visitDate: '2026-12-04',
         disease: 'B1',
-        totalFee: rupeesToPaise(1200),
+        totalFee: parseRupees(1200),
       },
       db
     );
@@ -303,8 +306,8 @@ describe('db/queries', () => {
         mobile: '9000000002',
         visitDate: '2026-12-05',
         disease: 'B2',
-        totalFee: rupeesToPaise(1000),
-        received: rupeesToPaise(200),
+        totalFee: parseRupees(1000),
+        received: parseRupees(200),
       },
       db
     );
@@ -316,8 +319,8 @@ describe('db/queries', () => {
         mobile: '9000000003',
         visitDate: '2026-12-05',
         disease: 'C1',
-        totalFee: rupeesToPaise(500),
-        received: rupeesToPaise(500),
+        totalFee: parseRupees(500),
+        received: parseRupees(500),
       },
       db
     );
@@ -326,12 +329,12 @@ describe('db/queries', () => {
     expect(pendingList).toHaveLength(2);
     expect(pendingList[0]).toMatchObject({
       name: 'Owner B',
-      totalPending: rupeesToPaise(2000),
+      totalPending: parseRupees(2000),
       pendingVisitCount: 2,
     });
     expect(pendingList[1]).toMatchObject({
       name: 'Owner A',
-      totalPending: rupeesToPaise(800),
+      totalPending: parseRupees(800),
       pendingVisitCount: 1,
     });
   });
@@ -345,13 +348,13 @@ describe('db/queries', () => {
         visitDate: '2026-12-01',
         location: 'East Farm',
         disease: 'Ketosis',
-        totalFee: rupeesToPaise(1000),
-        received: rupeesToPaise(300),
+        totalFee: parseRupees(1000),
+        received: parseRupees(300),
       },
       db
     );
     const laterPay = addPayment(
-      { visitId: v1.visitId, amount: rupeesToPaise(400), paymentDate: '2026-12-10' },
+      { visitId: v1.visitId, amount: parseRupees(400), paymentDate: '2026-12-10' },
       db
     );
 
@@ -362,8 +365,8 @@ describe('db/queries', () => {
         village: 'Jejuri',
         visitDate: '2026-12-10',
         disease: 'Milk Fever',
-        totalFee: rupeesToPaise(2000),
-        received: rupeesToPaise(500),
+        totalFee: parseRupees(2000),
+        received: parseRupees(500),
       },
       db
     );
@@ -374,9 +377,9 @@ describe('db/queries', () => {
     expect(report).toEqual({
       from: '2026-12-10',
       to: '2026-12-10',
-      billed: rupeesToPaise(2000),
-      collected: rupeesToPaise(900),
-      pending: rupeesToPaise(1800),
+      billed: parseRupees(2000),
+      collected: parseRupees(900),
+      pending: parseRupees(1800),
       visitCount: 1,
     });
 
@@ -395,7 +398,7 @@ describe('db/queries', () => {
     const afterPayRow = db.select().from(payments).where(eq(payments.id, laterPay.paymentId)).get();
     expect(afterPayRow?.deleted).toBe(1);
     expect(afterPayRow!.updated_at).toBeGreaterThanOrEqual(beforePayRow!.updated_at);
-    expect(getVisitWithTotals(v1.visitId, db)?.pending).toBe(rupeesToPaise(700));
+    expect(getVisitWithTotals(v1.visitId, db)?.pending).toBe(parseRupees(700));
 
     // Soft-delete visit v2 -> excluded from search, pending, and reports, and child payment deleted too
     expect(softDeleteVisit(v2.visitId, db)).toBe(true);
@@ -409,9 +412,9 @@ describe('db/queries', () => {
     expect(v2Payments.every((p) => p.deleted === 1)).toBe(true);
 
     const afterDeleteReport = getReport('2026-12-01', '2026-12-12', db);
-    expect(afterDeleteReport.billed).toBe(rupeesToPaise(1000));
-    expect(afterDeleteReport.collected).toBe(rupeesToPaise(300));
-    expect(afterDeleteReport.pending).toBe(rupeesToPaise(700));
+    expect(afterDeleteReport.billed).toBe(parseRupees(1000));
+    expect(afterDeleteReport.collected).toBe(parseRupees(300));
+    expect(afterDeleteReport.pending).toBe(parseRupees(700));
   });
 
   test('searchOwners finds active owners by name or mobile and excludes soft-deleted', () => {
@@ -422,7 +425,7 @@ describe('db/queries', () => {
         village: 'Satara',
         visitDate: '2026-12-10',
         disease: 'Checkup',
-        totalFee: rupeesToPaise(500),
+        totalFee: parseRupees(500),
       },
       db
     );
@@ -433,7 +436,7 @@ describe('db/queries', () => {
         village: 'Karad',
         visitDate: '2026-12-11',
         disease: 'Fever',
-        totalFee: rupeesToPaise(600),
+        totalFee: parseRupees(600),
       },
       db
     );
@@ -460,8 +463,8 @@ describe('db/queries', () => {
         village: 'Phaltan',
         visitDate: '2026-12-08',
         disease: 'Fever',
-        totalFee: rupeesToPaise(1000),
-        received: rupeesToPaise(400),
+        totalFee: parseRupees(1000),
+        received: parseRupees(400),
       },
       db
     );
@@ -472,7 +475,7 @@ describe('db/queries', () => {
         village: 'Baramati',
         visitDate: '2026-12-12',
         disease: 'Checkup',
-        totalFee: rupeesToPaise(600),
+        totalFee: parseRupees(600),
       },
       db
     );
@@ -491,7 +494,7 @@ describe('db/queries', () => {
           visitDate: '2026-12-08',
           animalCount: 1,
           disease: 'Fever',
-          totalFee: rupeesToPaise(350),
+          totalFee: parseRupees(350),
         },
         db
       )
@@ -510,25 +513,25 @@ describe('db/queries', () => {
         animalCount: 2,
         disease: 'Mastitis',
         treatment: 'Updated meds',
-        totalFee: rupeesToPaise(1500),
+        totalFee: parseRupees(1500),
       },
       db
     );
 
     const updatedDetails = getVisitWithTotals(v1.visitId, db);
-    expect(updatedDetails?.total).toBe(rupeesToPaise(1500));
-    expect(updatedDetails?.paid).toBe(rupeesToPaise(400));
-    expect(updatedDetails?.pending).toBe(rupeesToPaise(1100));
+    expect(updatedDetails?.total).toBe(parseRupees(1500));
+    expect(updatedDetails?.paid).toBe(parseRupees(400));
+    expect(updatedDetails?.pending).toBe(parseRupees(1100));
     expect(updatedDetails?.visit.location).toBe('West Shed');
 
     const pendingOwners = listPendingByOwner(db);
     expect(pendingOwners.find((o) => o.ownerId === v1.ownerId)?.totalPending).toBe(
-      rupeesToPaise(1100)
+      parseRupees(1100)
     );
 
     const report = getReport('2026-12-08', '2026-12-12', db);
-    expect(report.billed).toBe(rupeesToPaise(2100));
-    expect(report.pending).toBe(rupeesToPaise(1700));
+    expect(report.billed).toBe(parseRupees(2100));
+    expect(report.pending).toBe(parseRupees(1700));
   });
 
   test('getOwnerLedger aggregates billed, paid, pending and excludes soft-deleted visits', () => {
@@ -541,8 +544,8 @@ describe('db/queries', () => {
         village: 'Shirur',
         visitDate: '2026-12-05',
         disease: 'Checkup',
-        totalFee: rupeesToPaise(1000),
-        received: rupeesToPaise(300),
+        totalFee: parseRupees(1000),
+        received: parseRupees(300),
       },
       db
     );
@@ -552,8 +555,8 @@ describe('db/queries', () => {
         mobile: '9850011223',
         visitDate: '2026-12-10',
         disease: 'Mastitis',
-        totalFee: rupeesToPaise(2000),
-        received: rupeesToPaise(500),
+        totalFee: parseRupees(2000),
+        received: parseRupees(500),
       },
       db
     );
@@ -563,7 +566,7 @@ describe('db/queries', () => {
         mobile: '9850011223',
         visitDate: '2026-12-11',
         disease: 'Deleted Visit',
-        totalFee: rupeesToPaise(900),
+        totalFee: parseRupees(900),
       },
       db
     );
@@ -573,9 +576,9 @@ describe('db/queries', () => {
     expect(ledger).not.toBeNull();
     expect(ledger?.owner.name).toBe('Prakash Kulkarni');
     expect(ledger?.visits.map((v) => v.visitId)).toEqual([v2.visitId, v1.visitId]);
-    expect(ledger?.totalBilled).toBe(rupeesToPaise(3000));
-    expect(ledger?.totalPaid).toBe(rupeesToPaise(800));
-    expect(ledger?.totalPending).toBe(rupeesToPaise(2200));
+    expect(ledger?.totalBilled).toBe(parseRupees(3000));
+    expect(ledger?.totalPaid).toBe(parseRupees(800));
+    expect(ledger?.totalPending).toBe(parseRupees(2200));
   });
 
   test('listVisitsInRange matches getReport billed/visitCount and excludes soft-deleted visits', () => {
@@ -585,8 +588,8 @@ describe('db/queries', () => {
         mobile: '9800000001',
         visitDate: '2026-12-01',
         disease: 'Checkup',
-        totalFee: rupeesToPaise(500),
-        received: rupeesToPaise(200),
+        totalFee: parseRupees(500),
+        received: parseRupees(200),
       },
       db
     );
@@ -596,8 +599,8 @@ describe('db/queries', () => {
         mobile: '9800000002',
         visitDate: '2026-12-10',
         disease: 'Mastitis',
-        totalFee: rupeesToPaise(1500),
-        received: rupeesToPaise(500),
+        totalFee: parseRupees(1500),
+        received: parseRupees(500),
       },
       db
     );
@@ -607,14 +610,14 @@ describe('db/queries', () => {
         mobile: '9800000003',
         visitDate: '2026-12-12',
         disease: 'Fever',
-        totalFee: rupeesToPaise(900),
+        totalFee: parseRupees(900),
       },
       db
     );
     softDeleteVisit(v3.visitId, db);
 
     // Later payment on v1 made inside Dec 10..Dec 12
-    addPayment({ visitId: v1.visitId, amount: rupeesToPaise(300), paymentDate: '2026-12-11' }, db);
+    addPayment({ visitId: v1.visitId, amount: parseRupees(300), paymentDate: '2026-12-11' }, db);
 
     const rangeVisits = listVisitsInRange('2026-12-10', '2026-12-12', db);
     expect(rangeVisits.map((v) => v.visitId)).toEqual([v2.visitId]);
@@ -622,8 +625,8 @@ describe('db/queries', () => {
     const report = getReport('2026-12-10', '2026-12-12', db);
     expect(report.visitCount).toBe(rangeVisits.length);
     expect(report.billed).toBe(rangeVisits.reduce((sum, v) => sum + v.totalFee, 0));
-    expect(report.collected).toBe(rupeesToPaise(800)); // 500 from v2 + 300 later payment on v1
-    expect(report.pending).toBe(rupeesToPaise(1000)); // v1 is 0, v2 is 1000
+    expect(report.collected).toBe(parseRupees(800)); // 500 from v2 + 300 later payment on v1
+    expect(report.pending).toBe(parseRupees(1000)); // v1 is 0, v2 is 1000
 
     expect(() => listVisitsInRange('2026-12-12', '2026-12-10', db)).toThrow();
   });
@@ -637,7 +640,7 @@ describe('db/queries', () => {
         mobile: '9800000099',
         visitDate: '2026-12-12',
         disease: 'Checkup',
-        totalFee: rupeesToPaise(200),
+        totalFee: parseRupees(200),
       },
       db
     );
@@ -646,5 +649,34 @@ describe('db/queries', () => {
     softDeleteVisit(created.visitId, db);
     // Soft-deleted rows still count as local data for restore/account-switch checks
     expect(hasLocalData(db)).toBe(true);
+  });
+
+  test('clearLocalData refuses when unsynced rows exist and clears all tables once synced', () => {
+    const created = createVisit(
+      {
+        ownerName: 'Sync Before Wipe',
+        mobile: '9812345678',
+        visitDate: '2026-12-13',
+        disease: 'Checkup',
+        totalFee: parseRupees(1000),
+        received: parseRupees(400),
+      },
+      db
+    );
+
+    expect(getPendingSyncCount(db)).toBe(3);
+    expect(() => clearLocalData(db)).toThrow(
+      'Cannot clear local data while entries are waiting to back up'
+    );
+    expect(hasLocalData(db)).toBe(true);
+
+    const ts = Date.now() + 1000;
+    markRowsSynced('owners', [created.ownerId], ts, ts, db);
+    markRowsSynced('visits', [created.visitId], ts, ts, db);
+    markRowsSynced('payments', [created.paymentId!], ts, ts, db);
+    expect(getPendingSyncCount(db)).toBe(0);
+
+    clearLocalData(db);
+    expect(hasLocalData(db)).toBe(false);
   });
 });

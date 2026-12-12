@@ -209,6 +209,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       failureAttemptRef.current = 0;
       clearRetryTimer();
       setLastError(null);
+      setLastBackupAtState(null);
       setRestoring(false);
       setRestoreError(null);
       setRestoreProgress(null);

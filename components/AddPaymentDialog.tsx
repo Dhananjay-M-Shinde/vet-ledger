@@ -3,13 +3,13 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Button, Dialog, HelperText, Portal, Text, TextInput } from 'react-native-paper';
 import { addPayment } from '../db/queries';
 import { isValidDateString, offsetISTDateString, todayIST } from '../lib/dates';
-import { formatINR, paiseToRupees, rupeesToPaise } from '../lib/money';
+import { formatINR, parseRupees } from '../lib/money';
 import { COLORS } from '../lib/theme';
 
 export interface AddPaymentDialogProps {
   visible: boolean;
   visitId: string;
-  pendingPaise: number;
+  pendingRupees: number;
   onDismiss: () => void;
   onAdded: () => void;
 }
@@ -17,7 +17,7 @@ export interface AddPaymentDialogProps {
 export function AddPaymentDialog({
   visible,
   visitId,
-  pendingPaise,
+  pendingRupees,
   onDismiss,
   onAdded,
 }: AddPaymentDialogProps) {
@@ -39,7 +39,7 @@ export function AddPaymentDialog({
   }, [visible]);
 
   const handlePayRemaining = () => {
-    setAmountRaw(String(paiseToRupees(pendingPaise)));
+    setAmountRaw(String(pendingRupees));
     setError(null);
   };
 
@@ -52,28 +52,28 @@ export function AddPaymentDialog({
       return;
     }
 
-    let amountPaise: number;
+    let amountRupees: number;
     try {
-      amountPaise = rupeesToPaise(amountRaw);
+      amountRupees = parseRupees(amountRaw);
     } catch {
-      setError('Enter a valid payment amount');
+      setError('Enter a whole rupee amount (no decimals)');
       return;
     }
 
-    if (amountPaise <= 0) {
+    if (amountRupees <= 0) {
       setError('Payment amount must be greater than Rs 0');
       return;
     }
 
-    if (amountPaise > pendingPaise) {
-      setError(`Amount cannot exceed remaining (${formatINR(pendingPaise)})`);
+    if (amountRupees > pendingRupees) {
+      setError(`Amount cannot exceed remaining (${formatINR(pendingRupees)})`);
       return;
     }
 
     try {
       addPayment({
         visitId,
-        amount: amountPaise,
+        amount: amountRupees,
         paymentDate: trimmedDate,
         note: note.trim() || null,
       });
@@ -93,7 +93,7 @@ export function AddPaymentDialog({
               Remaining due
             </Text>
             <Text variant="titleMedium" style={styles.pendingValue}>
-              {formatINR(pendingPaise)}
+              {formatINR(pendingRupees)}
             </Text>
           </View>
 
@@ -143,7 +143,7 @@ export function AddPaymentDialog({
                   }
                 }}
                 mode="outlined"
-                keyboardType="decimal-pad"
+                keyboardType="number-pad"
                 placeholder="0"
                 outlineStyle={styles.inputOutline}
               />

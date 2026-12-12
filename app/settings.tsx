@@ -18,6 +18,7 @@ import {
   TextInput,
 } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { getPendingSyncCount } from '../db/queries';
 import { useAuth } from '../lib/auth';
 import { formatISTDateTime } from '../lib/dates';
 import { getDisplayUsername, PROVISIONED_USERNAMES } from '../lib/supabase';
@@ -35,6 +36,8 @@ export default function SettingsScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [signOutDialogOpen, setSignOutDialogOpen] = useState(false);
+  const [unsyncedDialogOpen, setUnsyncedDialogOpen] = useState(false);
+  const [unsyncedSyncError, setUnsyncedSyncError] = useState<string | null>(null);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
 
   const appVersion = Constants.expoConfig?.version ?? '1.0.0';
@@ -54,9 +57,39 @@ export default function SettingsScreen() {
     }
   };
 
+  const handleRequestSignOut = () => {
+    const unsynced = getPendingSyncCount();
+    if (unsynced > 0 || syncing) {
+      setUnsyncedSyncError(null);
+      setUnsyncedDialogOpen(true);
+      return;
+    }
+    setSignOutDialogOpen(true);
+  };
+
+  const handleSyncBeforeSignOut = async () => {
+    setUnsyncedSyncError(null);
+    const result = await backupNow();
+    if (result.remainingCount === 0 && result.status !== 'error' && result.status !== 'skipped') {
+      setUnsyncedDialogOpen(false);
+      setSignOutDialogOpen(true);
+    } else if (result.status === 'error') {
+      setUnsyncedSyncError(
+        result.error ?? 'Could not reach the server. Please connect to the internet and try again.'
+      );
+    } else if (result.remainingCount > 0) {
+      setUnsyncedSyncError('Connect to the internet to finish backing up all entries first.');
+    }
+  };
+
   const handleConfirmSignOut = async () => {
     setSignOutDialogOpen(false);
-    await signOut();
+    const res = await signOut();
+    if (!res.ok) {
+      setBackupMessage(res.error ?? 'Back up your data before signing out.');
+    } else {
+      setBackupMessage('Signed out and local data cleared');
+    }
   };
 
   const handleBackupNow = async () => {
@@ -134,7 +167,7 @@ export default function SettingsScreen() {
               <Button
                 mode="outlined"
                 textColor={COLORS.errorText}
-                onPress={() => setSignOutDialogOpen(true)}
+                onPress={handleRequestSignOut}
                 style={styles.signOutBtn}
                 contentStyle={styles.btnContent}
                 labelStyle={styles.btnLabel}
@@ -310,6 +343,43 @@ export default function SettingsScreen() {
 
       <Portal>
         <Dialog
+          visible={unsyncedDialogOpen}
+          onDismiss={() => setUnsyncedDialogOpen(false)}
+          style={styles.dialog}
+        >
+          <Dialog.Title style={styles.dialogTitle}>Back Up Before Signing Out</Dialog.Title>
+          <Dialog.Content>
+            <Text variant="bodyMedium" style={styles.mutedText}>
+              You have {pendingCount} {pendingCount === 1 ? 'entry' : 'entries'} waiting to back
+              up. Connect to the internet to sync your data to the cloud first before logging out.
+            </Text>
+            {unsyncedSyncError ? (
+              <View style={[styles.errorBox, { marginTop: 12, marginBottom: 0 }]}>
+                <Text variant="bodySmall" style={styles.errorText}>
+                  {unsyncedSyncError}
+                </Text>
+              </View>
+            ) : null}
+          </Dialog.Content>
+          <Dialog.Actions style={styles.dialogActions}>
+            <Button onPress={() => setUnsyncedDialogOpen(false)} contentStyle={styles.dialogBtn}>
+              Close
+            </Button>
+            <Button
+              mode="contained"
+              loading={syncing}
+              disabled={syncing}
+              onPress={() => {
+                void handleSyncBeforeSignOut();
+              }}
+              contentStyle={styles.dialogBtn}
+            >
+              Back up now
+            </Button>
+          </Dialog.Actions>
+        </Dialog>
+
+        <Dialog
           visible={signOutDialogOpen}
           onDismiss={() => setSignOutDialogOpen(false)}
           style={styles.dialog}
@@ -317,7 +387,8 @@ export default function SettingsScreen() {
           <Dialog.Title style={styles.dialogTitle}>Sign Out?</Dialog.Title>
           <Dialog.Content>
             <Text variant="bodyMedium" style={styles.mutedText}>
-              Your local visits stay safe on this phone, and you can continue working offline.
+              All data is backed up. Signing out will clear local data from this phone (you can
+              restore it anytime by signing back in).
             </Text>
           </Dialog.Content>
           <Dialog.Actions style={styles.dialogActions}>

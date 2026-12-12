@@ -1,14 +1,21 @@
 import type { Session, User } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
-import { hasLocalData } from '../db/queries';
+import { clearLocalData, getPendingSyncCount, hasLocalData } from '../db/queries';
 import {
+  clearBoundVetId,
   getBoundVetId,
   getSupabase,
   isSupabaseConfigured,
   resolveLoginEmail,
   setBoundVetId,
 } from './supabase';
+import { clearLastBackupAt } from './sync';
+
+export interface SignOutResult {
+  ok: boolean;
+  error?: string;
+}
 
 export interface AuthContextValue {
   configured: boolean;
@@ -16,7 +23,7 @@ export interface AuthContextValue {
   session: Session | null;
   user: User | null;
   signIn: (usernameOrEmail: string, password: string) => Promise<{ error?: string }>;
-  signOut: () => Promise<void>;
+  signOut: () => Promise<SignOutResult>;
 }
 
 const AuthContext = createContext<AuthContextValue>({
@@ -25,7 +32,7 @@ const AuthContext = createContext<AuthContextValue>({
   session: null,
   user: null,
   signIn: async () => ({ error: 'AuthProvider not mounted' }),
-  signOut: async () => {},
+  signOut: async () => ({ ok: false, error: 'AuthProvider not mounted' }),
 });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -118,7 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const previousBoundVetId = await getBoundVetId();
       if (previousBoundVetId && previousBoundVetId !== data.user.id && hasLocalData()) {
-        await supabase.auth.signOut();
+        await supabase.auth.signOut({ scope: 'local' });
         return {
           error:
             'This phone already contains local visits from a different vet account. Sign in with the original account to avoid mixing records.',
@@ -132,13 +139,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     []
   );
 
-  const signOut = useCallback(async () => {
-    const supabase = getSupabase();
-    if (!supabase) {
-      return;
+  const signOut = useCallback(async (): Promise<SignOutResult> => {
+    const pending = getPendingSyncCount();
+    if (pending > 0) {
+      return {
+        ok: false,
+        error: `Connect to the internet to back up ${pending} pending ${
+          pending === 1 ? 'entry' : 'entries'
+        } before signing out.`,
+      };
     }
-    await supabase.auth.signOut();
+
+    try {
+      clearLocalData();
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Could not clear local data before sign-out',
+      };
+    }
+
+    await clearBoundVetId();
+    await clearLastBackupAt();
+
+    const supabase = getSupabase();
+    if (supabase) {
+      await supabase.auth.signOut({ scope: 'local' });
+    }
     setSession(null);
+    return { ok: true };
   }, []);
 
   return (

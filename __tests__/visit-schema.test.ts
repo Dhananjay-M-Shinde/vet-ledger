@@ -1,8 +1,8 @@
 import { describe, expect, test } from '@jest/globals';
 import {
-  computeRemainingPaise,
+  computeRemainingRupees,
   createVisitFormSchema,
-  tryParseRupeesToPaise,
+  tryParseRupees,
   visitFormSchema,
   type VisitFormValues,
 } from '../lib/visitSchema';
@@ -18,27 +18,29 @@ function makeValidValues(overrides: Partial<VisitFormValues> = {}): VisitFormVal
     animalCount: '1',
     disease: 'Mastitis',
     treatment: 'Antibiotic',
-    totalFee: '1500',
+    totalFee: '4000',
     received: '500',
     ...overrides,
   };
 }
 
 describe('lib/visitSchema', () => {
-  test('computeRemainingPaise computes exact integer paise difference', () => {
-    expect(computeRemainingPaise('1500', '500')).toBe(100000);
-    expect(computeRemainingPaise('1500', '')).toBe(150000);
-    expect(computeRemainingPaise('100.50', '100.50')).toBe(0);
-    expect(computeRemainingPaise('', '100')).toBeNull();
-    expect(computeRemainingPaise('abc', '0')).toBeNull();
-    expect(computeRemainingPaise('500', '700')).toBe(-20000);
+  test('computeRemainingRupees computes exact integer rupee difference', () => {
+    expect(computeRemainingRupees('4000', '500')).toBe(3500);
+    expect(computeRemainingRupees('4000', '')).toBe(4000);
+    expect(computeRemainingRupees('1000', '1000')).toBe(0);
+    expect(computeRemainingRupees('', '100')).toBeNull();
+    expect(computeRemainingRupees('abc', '0')).toBeNull();
+    expect(computeRemainingRupees('100.50', '0')).toBeNull();
+    expect(computeRemainingRupees('500', '700')).toBe(-200);
   });
 
-  test('tryParseRupeesToPaise handles blank and negative inputs', () => {
-    expect(tryParseRupeesToPaise('', 0)).toBe(0);
-    expect(tryParseRupeesToPaise('', null)).toBeNull();
-    expect(tryParseRupeesToPaise('-10', null)).toBeNull();
-    expect(tryParseRupeesToPaise('125.5', null)).toBe(12550);
+  test('tryParseRupees handles blank, decimal, and negative inputs', () => {
+    expect(tryParseRupees('', 0)).toBe(0);
+    expect(tryParseRupees('', null)).toBeNull();
+    expect(tryParseRupees('-10', null)).toBeNull();
+    expect(tryParseRupees('125.5', null)).toBeNull();
+    expect(tryParseRupees('4000', null)).toBe(4000);
   });
 
   test('visitFormSchema accepts valid form values and optional received', () => {
@@ -46,7 +48,7 @@ describe('lib/visitSchema', () => {
     expect(visitFormSchema.safeParse(makeValidValues({ received: '' })).success).toBe(true);
   });
 
-  test('visitFormSchema enforces required fields, 10-digit mobile, and received <= totalFee', () => {
+  test('visitFormSchema enforces required fields, whole rupees, 10-digit mobile, and received <= totalFee', () => {
     const missing = visitFormSchema.safeParse(
       makeValidValues({ ownerName: ' ', mobile: '123', disease: '', totalFee: '' })
     );
@@ -59,8 +61,11 @@ describe('lib/visitSchema', () => {
       expect(paths).toContain('totalFee');
     }
 
+    const decimalFee = visitFormSchema.safeParse(makeValidValues({ totalFee: '400.50' }));
+    expect(decimalFee.success).toBe(false);
+
     const overpaid = visitFormSchema.safeParse(
-      makeValidValues({ totalFee: '500', received: '500.01' })
+      makeValidValues({ totalFee: '500', received: '501' })
     );
     expect(overpaid.success).toBe(false);
     if (!overpaid.success) {
@@ -87,7 +92,7 @@ describe('lib/visitSchema', () => {
   });
 
   test('createVisitFormSchema enforces minimum totalFee equal to already paid in edit mode', () => {
-    const editSchema = createVisitFormSchema(50000); // Rs 500 already received
+    const editSchema = createVisitFormSchema(500); // Rs 500 already received
     expect(editSchema.safeParse(makeValidValues({ totalFee: '500', received: '0' })).success).toBe(
       true
     );

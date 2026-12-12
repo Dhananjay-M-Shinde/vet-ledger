@@ -9,49 +9,40 @@ import {
   toISTDateString,
   todayIST,
 } from '../lib/dates';
-import { formatINR, paiseToRupees, rupeesToPaise } from '../lib/money';
+import { formatINR, parseRupees } from '../lib/money';
 
 describe('lib/money', () => {
-  test('rupeesToPaise converts integers and decimals without float drift', () => {
-    expect(rupeesToPaise(0)).toBe(0);
-    expect(rupeesToPaise(1)).toBe(100);
-    expect(rupeesToPaise(125.5)).toBe(12550);
-    expect(rupeesToPaise(19.99)).toBe(1999);
-    expect(rupeesToPaise(0.1 + 0.2)).toBe(30);
-    expect(rupeesToPaise('0.1')).toBe(10);
-    expect(rupeesToPaise('1,25,000')).toBe(12500000);
-    expect(rupeesToPaise('1,25,000.50')).toBe(12500050);
-    expect(rupeesToPaise('1.005')).toBe(101);
-    expect(rupeesToPaise('-0')).toBe(0);
-    expect(rupeesToPaise('-250.75')).toBe(-25075);
+  test('parseRupees parses whole integer rupees and strips commas', () => {
+    expect(parseRupees(0)).toBe(0);
+    expect(parseRupees(1)).toBe(1);
+    expect(parseRupees(4000)).toBe(4000);
+    expect(parseRupees('4000')).toBe(4000);
+    expect(parseRupees('1,25,000')).toBe(125000);
+    expect(parseRupees('-0')).toBe(0);
+    expect(parseRupees('-250')).toBe(-250);
   });
 
-  test('rupeesToPaise handles large amounts cleanly', () => {
-    expect(rupeesToPaise('10,00,00,000')).toBe(10000000000);
-    expect(formatINR(rupeesToPaise('10,00,00,000'))).toBe('Rs 10,00,00,000');
+  test('parseRupees handles large amounts cleanly', () => {
+    expect(parseRupees('10,00,00,000')).toBe(100000000);
+    expect(formatINR(parseRupees('10,00,00,000'))).toBe('Rs 10,00,00,000');
   });
 
-  test('rupeesToPaise rejects invalid inputs', () => {
-    expect(() => rupeesToPaise('')).toThrow();
-    expect(() => rupeesToPaise('abc')).toThrow();
-    expect(() => rupeesToPaise(Number.NaN)).toThrow();
-    expect(() => rupeesToPaise(Number.POSITIVE_INFINITY)).toThrow();
+  test('parseRupees rejects decimals, floats, and invalid inputs', () => {
+    expect(() => parseRupees('')).toThrow();
+    expect(() => parseRupees('abc')).toThrow();
+    expect(() => parseRupees(125.5)).toThrow();
+    expect(() => parseRupees('125.50')).toThrow();
+    expect(() => parseRupees(Number.NaN)).toThrow();
+    expect(() => parseRupees(Number.POSITIVE_INFINITY)).toThrow();
   });
 
-  test('paiseToRupees requires safe integer paise', () => {
-    expect(paiseToRupees(0)).toBe(0);
-    expect(paiseToRupees(12550)).toBe(125.5);
-    expect(() => paiseToRupees(12.5)).toThrow();
-  });
-
-  test('formatINR formats with Indian digit grouping', () => {
+  test('formatINR formats whole rupees with Indian digit grouping', () => {
     expect(formatINR(0)).toBe('Rs 0');
-    expect(formatINR(50000)).toBe('Rs 500');
-    expect(formatINR(12500000)).toBe('Rs 1,25,000');
-    expect(formatINR(12500050)).toBe('Rs 1,25,000.50');
-    expect(formatINR(123456789)).toBe('Rs 12,34,567.89');
-    expect(formatINR(12500000, { showPaise: true })).toBe('Rs 1,25,000.00');
-    expect(formatINR(-12500000)).toBe('-Rs 1,25,000');
+    expect(formatINR(500)).toBe('Rs 500');
+    expect(formatINR(4000)).toBe('Rs 4,000');
+    expect(formatINR(125000)).toBe('Rs 1,25,000');
+    expect(formatINR(1234567)).toBe('Rs 12,34,567');
+    expect(formatINR(-125000)).toBe('-Rs 1,25,000');
     expect(() => formatINR(10.5)).toThrow();
   });
 });

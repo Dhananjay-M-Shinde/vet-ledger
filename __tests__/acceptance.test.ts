@@ -20,7 +20,7 @@ import {
 } from '../db/queries';
 import * as schema from '../db/schema';
 import { owners, payments, visits } from '../db/schema';
-import { formatINR, rupeesToPaise } from '../lib/money';
+import { formatINR, parseRupees } from '../lib/money';
 import { pullRestore, pushBackup } from '../lib/sync';
 
 jest.mock('expo-crypto', () => ({
@@ -174,8 +174,8 @@ describe('SPEC section 9 acceptance tests & hardening', () => {
         village: 'Baramati',
         visitDate: '2026-12-10',
         disease: 'Mastitis',
-        totalFee: rupeesToPaise(1000),
-        received: rupeesToPaise(400),
+        totalFee: parseRupees(1000),
+        received: parseRupees(400),
       },
       db
     );
@@ -187,8 +187,8 @@ describe('SPEC section 9 acceptance tests & hardening', () => {
         village: 'Baramati',
         visitDate: '2026-12-11',
         disease: 'Checkup',
-        totalFee: rupeesToPaise(500),
-        received: rupeesToPaise(200),
+        totalFee: parseRupees(500),
+        received: parseRupees(200),
       },
       db
     );
@@ -199,8 +199,8 @@ describe('SPEC section 9 acceptance tests & hardening', () => {
         village: 'Phaltan',
         visitDate: '2026-12-12',
         disease: 'Fever',
-        totalFee: rupeesToPaise(800),
-        received: rupeesToPaise(300),
+        totalFee: parseRupees(800),
+        received: parseRupees(300),
       },
       db
     );
@@ -213,9 +213,9 @@ describe('SPEC section 9 acceptance tests & hardening', () => {
     expect(offlineReport).toEqual({
       from: '2026-12-10',
       to: '2026-12-12',
-      billed: rupeesToPaise(2300),
-      collected: rupeesToPaise(900),
-      pending: rupeesToPaise(1400),
+      billed: parseRupees(2300),
+      collected: parseRupees(900),
+      pending: parseRupees(1400),
       visitCount: 3,
     });
 
@@ -243,10 +243,10 @@ describe('SPEC section 9 acceptance tests & hardening', () => {
 
     // AT4: Payment equal to remaining makes pending 0; larger payment rejected
     expect(() =>
-      addPayment({ visitId: v3.visitId, amount: rupeesToPaise(500.01), paymentDate: '2026-12-12' }, db)
+      addPayment({ visitId: v3.visitId, amount: parseRupees(501), paymentDate: '2026-12-12' }, db)
     ).toThrow('Payment amount exceeds pending balance');
     const exactPay = addPayment(
-      { visitId: v3.visitId, amount: rupeesToPaise(500), paymentDate: '2026-12-12' },
+      { visitId: v3.visitId, amount: parseRupees(500), paymentDate: '2026-12-12' },
       db
     );
     expect(exactPay.pendingAfter).toBe(0);
@@ -262,16 +262,16 @@ describe('SPEC section 9 acceptance tests & hardening', () => {
         visitDate: '2026-12-10',
         animalCount: 1,
         disease: 'Mastitis',
-        totalFee: rupeesToPaise(1500), // increased from 1000 -> 1500
+        totalFee: parseRupees(1500), // increased from 1000 -> 1500
       },
       db
     );
-    expect(getVisitWithTotals(v1.visitId, db)?.pending).toBe(rupeesToPaise(1100));
-    expect(getOwnerLedger(v1.ownerId, db)?.totalPending).toBe(rupeesToPaise(1400)); // 1100 + 300
+    expect(getVisitWithTotals(v1.visitId, db)?.pending).toBe(parseRupees(1100));
+    expect(getOwnerLedger(v1.ownerId, db)?.totalPending).toBe(parseRupees(1400)); // 1100 + 300
 
     // AT7: Deleting a visit removes it from pending and reports, and deletion syncs
     expect(softDeleteVisit(v2.visitId, db)).toBe(true);
-    expect(getOwnerLedger(v1.ownerId, db)?.totalPending).toBe(rupeesToPaise(1100));
+    expect(getOwnerLedger(v1.ownerId, db)?.totalPending).toBe(parseRupees(1100));
     expect(searchVisits('Checkup', db)).toHaveLength(0);
 
     const syncAfterChanges = await pushBackup({
@@ -301,32 +301,38 @@ describe('SPEC section 9 acceptance tests & hardening', () => {
     }
   });
 
-  test('AT8: totals use integer paise throughout with zero rounding drift', () => {
+  test('AT8: totals use integer rupees throughout with zero rounding drift', () => {
     const visit = createVisit(
       {
-        ownerName: 'Decimal Check',
+        ownerName: 'Whole Rupee Check',
         mobile: '9800011122',
         visitDate: '2026-12-12',
         disease: 'Vaccination',
-        totalFee: rupeesToPaise(100.1) + rupeesToPaise(200.2), // 10010 + 20020 = 30030
-        received: rupeesToPaise(0.1 + 0.2), // 30
+        totalFee: parseRupees(4000),
+        received: parseRupees(500),
       },
       db
     );
-    expect(getVisitWithTotals(visit.visitId, db)?.pending).toBe(30000);
-    expect(formatINR(30000)).toBe('Rs 300');
+    expect(getVisitWithTotals(visit.visitId, db)?.total).toBe(4000);
+    expect(getVisitWithTotals(visit.visitId, db)?.pending).toBe(3500);
+    expect(formatINR(3500)).toBe('Rs 3,500');
 
-    // Add 100 small payments of Rs 1.05 (105 paise) each = 10500 paise
+    // Reject fractional float amounts
+    expect(() =>
+      addPayment({ visitId: visit.visitId, amount: 10.5, paymentDate: '2026-12-12' }, db)
+    ).toThrow();
+
+    // Add 100 small payments of Rs 15 each = Rs 1,500
     for (let i = 0; i < 100; i += 1) {
-      addPayment({ visitId: visit.visitId, amount: rupeesToPaise('1.05'), paymentDate: '2026-12-12' }, db);
+      addPayment({ visitId: visit.visitId, amount: parseRupees('15'), paymentDate: '2026-12-12' }, db);
     }
     const details = getVisitWithTotals(visit.visitId, db)!;
     expect(Number.isSafeInteger(details.total)).toBe(true);
     expect(Number.isSafeInteger(details.paid)).toBe(true);
     expect(Number.isSafeInteger(details.pending)).toBe(true);
-    expect(details.paid).toBe(10530);
-    expect(details.pending).toBe(19500);
-    expect(formatINR(details.pending)).toBe('Rs 195');
+    expect(details.paid).toBe(2000);
+    expect(details.pending).toBe(2000);
+    expect(formatINR(details.pending)).toBe('Rs 2,000');
   });
 
   test('Hardening: syncs 600 rows (500+ rows) in batches and restores cleanly', async () => {
@@ -339,8 +345,8 @@ describe('SPEC section 9 acceptance tests & hardening', () => {
           village: `Village ${i % 10}`,
           visitDate: '2026-12-12',
           disease: 'Routine Care',
-          totalFee: rupeesToPaise(500 + (i % 5) * 100),
-          received: rupeesToPaise(200),
+          totalFee: parseRupees(500 + (i % 5) * 100),
+          received: parseRupees(200),
         },
         db
       );
@@ -395,13 +401,13 @@ describe('SPEC section 9 acceptance tests & hardening', () => {
         village: 'Shirur',
         visitDate: '2026-11-15',
         disease: 'Fever',
-        totalFee: rupeesToPaise(1000),
-        received: rupeesToPaise(300),
+        totalFee: parseRupees(1000),
+        received: parseRupees(300),
       },
       db
     );
     // Day 10 offline: partial payment + fee edit
-    const p2 = addPayment({ visitId: v1.visitId, amount: rupeesToPaise(200), paymentDate: '2026-11-25' }, db);
+    const p2 = addPayment({ visitId: v1.visitId, amount: parseRupees(200), paymentDate: '2026-11-25' }, db);
     updateVisit(
       {
         visitId: v1.visitId,
@@ -411,20 +417,20 @@ describe('SPEC section 9 acceptance tests & hardening', () => {
         visitDate: '2026-11-15',
         animalCount: 1,
         disease: 'Mastitis',
-        totalFee: rupeesToPaise(1200),
+        totalFee: parseRupees(1200),
       },
       db
     );
     // Day 20 offline: soft-delete second payment, add replacement payment, add another visit and delete it
     softDeletePayment(p2.paymentId, db);
-    addPayment({ visitId: v1.visitId, amount: rupeesToPaise(400), paymentDate: '2026-12-05' }, db);
+    addPayment({ visitId: v1.visitId, amount: parseRupees(400), paymentDate: '2026-12-05' }, db);
     const vTemp = createVisit(
       {
         ownerName: 'Long Offline Farmer',
         mobile: '9870011223',
         visitDate: '2026-12-06',
         disease: 'Mistake Entry',
-        totalFee: rupeesToPaise(500),
+        totalFee: parseRupees(500),
       },
       db
     );
@@ -462,7 +468,7 @@ describe('SPEC section 9 acceptance tests & hardening', () => {
       expect(getReport('2026-11-01', '2026-12-31', fresh.db)).toEqual(
         getReport('2026-11-01', '2026-12-31', db)
       );
-      expect(getVisitWithTotals(v1.visitId, fresh.db)?.pending).toBe(rupeesToPaise(500));
+      expect(getVisitWithTotals(v1.visitId, fresh.db)?.pending).toBe(parseRupees(500));
       expect(getVisitWithTotals(vTemp.visitId, fresh.db)).toBeNull();
     } finally {
       fresh.native.close();
@@ -477,8 +483,8 @@ describe('SPEC section 9 acceptance tests & hardening', () => {
           mobile: String(9100000000 + i),
           visitDate: '2026-12-12',
           disease: 'Checkup',
-          totalFee: rupeesToPaise(400),
-          received: rupeesToPaise(100),
+          totalFee: parseRupees(400),
+          received: parseRupees(100),
         },
         db
       );

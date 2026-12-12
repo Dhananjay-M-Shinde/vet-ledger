@@ -21,9 +21,9 @@ import { offsetISTDateString, todayIST } from '../lib/dates';
 import { formatINR } from '../lib/money';
 import { COLORS } from '../lib/theme';
 import {
-  computeRemainingPaise,
+  computeRemainingRupees,
   createVisitFormSchema,
-  tryParseRupeesToPaise,
+  tryParseRupees,
   type VisitFormValues,
 } from '../lib/visitSchema';
 import { zodResolver } from '../lib/zodResolver';
@@ -34,7 +34,7 @@ export interface VisitFormProps {
   mode?: 'create' | 'edit';
   visitId?: string;
   initialValues?: Partial<VisitFormValues>;
-  alreadyPaidPaise?: number;
+  alreadyPaidRupees?: number;
   onSaved: (result: CreateVisitResult, ownerName: string) => void;
 }
 
@@ -42,7 +42,7 @@ export function VisitForm({
   mode = 'create',
   visitId,
   initialValues,
-  alreadyPaidPaise = 0,
+  alreadyPaidRupees = 0,
   onSaved,
 }: VisitFormProps) {
   const isEdit = mode === 'edit';
@@ -55,8 +55,8 @@ export function VisitForm({
   const yesterday = offsetISTDateString(-1);
 
   const formSchema = useMemo(
-    () => createVisitFormSchema(isEdit ? alreadyPaidPaise : 0),
-    [isEdit, alreadyPaidPaise]
+    () => createVisitFormSchema(isEdit ? alreadyPaidRupees : 0),
+    [isEdit, alreadyPaidRupees]
   );
 
   const {
@@ -96,13 +96,13 @@ export function VisitForm({
     return searchOwners(ownerQuery, 6);
   }, [ownerFocused, ownerQuery]);
 
-  const remainingPaise = useMemo(() => {
+  const remainingRupees = useMemo(() => {
     if (isEdit) {
-      const totalPaise = tryParseRupeesToPaise(totalFeeRaw, null);
-      return totalPaise === null ? null : totalPaise - alreadyPaidPaise;
+      const totalRupees = tryParseRupees(totalFeeRaw, null);
+      return totalRupees === null ? null : totalRupees - alreadyPaidRupees;
     }
-    return computeRemainingPaise(totalFeeRaw, receivedRaw);
-  }, [isEdit, alreadyPaidPaise, totalFeeRaw, receivedRaw]);
+    return computeRemainingRupees(totalFeeRaw, receivedRaw);
+  }, [isEdit, alreadyPaidRupees, totalFeeRaw, receivedRaw]);
 
   const handleSelectOwner = (owner: Owner) => {
     setSelectedOwnerId(owner.id);
@@ -127,17 +127,17 @@ export function VisitForm({
   };
 
   const handleFillFullPaid = () => {
-    const totalPaise = tryParseRupeesToPaise(totalFeeRaw, null);
-    if (totalPaise === null) {
+    const totalRupees = tryParseRupees(totalFeeRaw, null);
+    if (totalRupees === null) {
       return;
     }
-    setValue('received', totalFeeRaw.trim(), { shouldValidate: true });
+    setValue('received', String(totalRupees), { shouldValidate: true });
   };
 
   const onSubmit = (values: VisitFormValues) => {
     setSubmitError(null);
-    const totalFee = tryParseRupeesToPaise(values.totalFee, null);
-    const received = tryParseRupeesToPaise(values.received, 0);
+    const totalFee = tryParseRupees(values.totalFee, null);
+    const received = tryParseRupees(values.received, 0);
 
     if (totalFee === null || (!isEdit && received === null)) {
       setSubmitError('Please check fee amounts.');
@@ -187,9 +187,9 @@ export function VisitForm({
     }
   };
 
-  const isExceedingFee = remainingPaise !== null && remainingPaise < 0;
-  const isPaidInFull = remainingPaise === 0;
-  const canFillFullPaid = tryParseRupeesToPaise(totalFeeRaw, null) !== null;
+  const isExceedingFee = remainingRupees !== null && remainingRupees < 0;
+  const isPaidInFull = remainingRupees === 0;
+  const canFillFullPaid = tryParseRupees(totalFeeRaw, null) !== null;
 
   return (
     <KeyboardAvoidingView
@@ -553,7 +553,7 @@ export function VisitForm({
                   onChangeText={onChange}
                   onBlur={onBlur}
                   mode="outlined"
-                  keyboardType="decimal-pad"
+                  keyboardType="number-pad"
                   placeholder="0"
                   outlineStyle={styles.inputOutline}
                   error={!!errors.totalFee}
@@ -578,7 +578,7 @@ export function VisitForm({
                 </Text>
               </View>
               <Text variant="titleMedium" style={styles.editPaidValue}>
-                {formatINR(alreadyPaidPaise)}
+                {formatINR(alreadyPaidRupees)}
               </Text>
             </View>
           ) : (
@@ -595,7 +595,7 @@ export function VisitForm({
                         onChangeText={onChange}
                         onBlur={onBlur}
                         mode="outlined"
-                        keyboardType="decimal-pad"
+                        keyboardType="number-pad"
                         placeholder="0"
                         outlineStyle={styles.inputOutline}
                         error={!!errors.received}
@@ -638,7 +638,7 @@ export function VisitForm({
                 ? styles.remainingError
                 : isPaidInFull
                   ? styles.remainingPaid
-                  : remainingPaise !== null
+                  : remainingRupees !== null
                     ? styles.remainingPending
                     : styles.remainingNeutral,
             ]}
@@ -654,7 +654,7 @@ export function VisitForm({
                     : 'Exceeds total fee'
                   : isPaidInFull
                     ? 'Paid in full'
-                    : remainingPaise !== null
+                    : remainingRupees !== null
                       ? 'Pending balance'
                       : 'Enter total fee'}
               </Text>
@@ -667,12 +667,12 @@ export function VisitForm({
                   ? styles.textError
                   : isPaidInFull
                     ? styles.textPaid
-                    : remainingPaise !== null
+                    : remainingRupees !== null
                       ? styles.textPending
                       : styles.textNeutral,
               ]}
             >
-              {remainingPaise === null ? '—' : formatINR(remainingPaise)}
+              {remainingRupees === null ? '—' : formatINR(remainingRupees)}
             </Text>
           </View>
         </Surface>

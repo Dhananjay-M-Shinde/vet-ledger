@@ -252,7 +252,7 @@ export default function VisitDetailScreen() {
       <AddPaymentDialog
         visible={addPaymentOpen}
         visitId={visit.id}
-        pendingPaise={pending}
+        pendingRupees={pending}
         onDismiss={() => setAddPaymentOpen(false)}
         onAdded={() => {
           setAddPaymentOpen(false);

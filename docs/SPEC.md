@@ -28,7 +28,7 @@ Android app for a veterinary doctor (Satyajeet) to record farm visits, fees and 
 ## 3. Core rules
 
 1. **Local SQLite is the source of truth.** Every screen reads and writes locally and never waits for the network.
-2. **Money is stored as integer paise** (Rs 1 = 100 paise). Never use floats. Format to rupees only in the UI.
+2. **Money is stored as integer rupees** (whole rupees only, e.g. Rs 4,000 = `4000`). Never use floats or paise decimals. Format with Indian grouping in the UI.
 3. **Pending is always computed**, never stored: `pending = visit.total_fee - SUM(payments.amount)` for non-deleted payments.
 4. **The amount received at visit time is saved as a payment row** (dated the visit date), so there is a single source of truth for money received.
 5. **IDs are UUIDs** generated on the device.
@@ -63,7 +63,7 @@ Unique index on `mobile` (where deleted = 0). Entering an existing mobile reuses
 | animal_count | integer | default 1 |
 | disease | text NOT NULL | |
 | treatment | text | medicine/notes |
-| total_fee | integer | paise |
+| total_fee | integer | whole rupees |
 | created_at, updated_at, deleted, synced_at | | as above |
 
 ### payments
@@ -72,7 +72,7 @@ Unique index on `mobile` (where deleted = 0). Entering an existing mobile reuses
 | id | text PK | UUID |
 | visit_id | text FK | visits.id |
 | payment_date | text | YYYY-MM-DD |
-| amount | integer | paise, > 0 |
+| amount | integer | whole rupees, > 0 |
 | note | text | optional |
 | created_at, updated_at, deleted, synced_at | | as above |
 
@@ -83,7 +83,7 @@ Unique index on `mobile` (where deleted = 0). Entering an existing mobile reuses
 
 ## 5. Cloud database (Supabase)
 
-Mirror the three tables with the same columns, plus `vet_id uuid not null default auth.uid()`. Use `uuid` for ids, `bigint` for paise and epoch columns. The local app does not store `vet_id`; it is added by Supabase on insert.
+Mirror the three tables with the same columns, plus `vet_id uuid not null default auth.uid()`. Use `uuid` for ids, `bigint` for rupee and epoch columns. The local app does not store `vet_id`; it is added by Supabase on insert.
 
 Also maintain a cloud-only `vets` mapping table (`id uuid primary key references auth.users(id) on delete cascade`, `username text unique not null`, `full_name text not null`, `created_at timestamptz not null default now()`) for the admin-provisioned users (`satyajeet`, `dhananjay`, `sagar`) with RLS enabled (`id = auth.uid()`).
 
@@ -180,7 +180,7 @@ Fields in order: Date (default today), Owner (autocomplete by name or mobile; se
 5. Entering an existing mobile reuses the owner and does not create a duplicate.
 6. Editing a visit's fee recalculates pending everywhere.
 7. Deleting a visit removes it from pending and reports, and the deletion syncs.
-8. Totals use integer paise throughout (no rounding drift).
+8. Totals use integer rupees throughout (no rounding drift).
 
 ## 10. Risks to remember
 - Lost phone before first backup means lost data, so push him to sign in on day one.

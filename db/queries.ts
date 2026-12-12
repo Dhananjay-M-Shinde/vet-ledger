@@ -35,7 +35,7 @@ function getDefaultDb(): AppDatabase {
 
 function assertNonNegativeInteger(value: number, label: string): void {
   if (!Number.isSafeInteger(value) || value < 0) {
-    throw new Error(`${label} must be a non-negative integer in paise`);
+    throw new Error(`${label} must be a non-negative integer in rupees`);
   }
 }
 
@@ -551,10 +551,10 @@ export function searchOwners(
 }
 
 function queryVisitSummaries(
-    database: AppDatabase,
-    extraWhere?: SQL,
-    limit?: number
-  ): VisitSearchRow[] {
+  database: AppDatabase,
+  extraWhere?: SQL,
+  limit?: number
+): VisitSearchRow[] {
   const visitPaid = database.$with('visit_paid').as(
     database
       .select({
@@ -616,7 +616,7 @@ export interface OwnerLedger {
 
 /**
  * Returns an active owner's details, all of their non-deleted visits with totals,
- * and aggregate billed/paid/pending amounts in integer paise.
+ * and aggregate billed/paid/pending amounts in integer rupees.
  */
 export function getOwnerLedger(
   ownerId: string,
@@ -1095,4 +1095,23 @@ export function restoreBackupData(
     notifyDbWrite();
   }
   return result;
+}
+
+/**
+ * Deletes all local rows (payments -> visits -> owners) inside one transaction.
+ * Refuses to run if any row still needs upload (synced_at IS NULL OR updated_at > synced_at).
+ */
+export function clearLocalData(database: AppDatabase = getDefaultDb()): void {
+  database.transaction((tx) => {
+    const unsynced = getPendingSyncCount(tx as unknown as AppDatabase);
+    if (unsynced > 0) {
+      throw new Error('Cannot clear local data while entries are waiting to back up');
+    }
+
+    tx.delete(payments).run();
+    tx.delete(visits).run();
+    tx.delete(owners).run();
+  });
+
+  notifyDbWrite();
 }

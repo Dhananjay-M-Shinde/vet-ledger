@@ -98,3 +98,7 @@ export async function getBoundVetId(): Promise<string | null> {
 export async function setBoundVetId(vetId: string): Promise<void> {
   await Storage.setItemAsync(BOUND_VET_KEY, vetId);
 }
+
+export async function clearBoundVetId(): Promise<void> {
+  await Storage.removeItemAsync(BOUND_VET_KEY);
+}

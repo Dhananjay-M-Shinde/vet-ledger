@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Vet Ledger",
+    "name": "PashuMitra",
     "slug": "vet-ledger",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -12,7 +12,7 @@
     "android": {
       "package": "com.vetledger.app",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0D756C",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -30,15 +30,15 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#0D756C",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 160
         }
       ],
       [
         "expo-contacts",
         {
-          "contactsPermission": "Allow Vet Ledger to access your contacts to fill owner mobile numbers."
+          "contactsPermission": "Allow PashuMitra to access your contacts to fill owner mobile numbers."
         }
       ],
       [

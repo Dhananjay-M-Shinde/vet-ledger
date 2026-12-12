@@ -3,6 +3,7 @@ import { Surface, Text } from 'react-native-paper';
 import type { VisitSearchRow } from '../db/queries';
 import { formatINR } from '../lib/money';
 import { COLORS } from '../lib/theme';
+import { AnimalAvatar } from './Avatars';
 
 export interface VisitSummaryCardProps {
   visit: VisitSearchRow;
@@ -20,18 +21,20 @@ export function VisitSummaryCard({ visit, onPress }: VisitSummaryCardProps) {
         style={({ pressed }) => [styles.pressable, pressed && styles.pressed]}
       >
         <View style={styles.topRow}>
-          <Text variant="titleMedium" style={styles.ownerName} numberOfLines={2}>
-            {visit.ownerName}
-          </Text>
+          <AnimalAvatar animalType={visit.animalType} size={40} />
+          <View style={styles.headerMid}>
+            <Text variant="titleMedium" style={styles.ownerName} numberOfLines={2}>
+              {visit.ownerName}
+            </Text>
+            <Text variant="bodySmall" style={styles.meta}>
+              {visit.visitDate} • {visit.disease}
+              {place ? ` • ${place}` : ''}
+            </Text>
+          </View>
           <Text variant="titleMedium" style={styles.totalFee}>
             {formatINR(visit.totalFee)}
           </Text>
         </View>
-
-        <Text variant="bodySmall" style={styles.meta}>
-          {visit.visitDate} • {visit.disease}
-          {place ? ` • ${place}` : ''}
-        </Text>
 
         <View style={styles.bottomRow}>
           <Text variant="bodySmall" style={styles.paidLabel}>
@@ -67,12 +70,14 @@ const styles = StyleSheet.create({
   },
   topRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: 10,
+  },
+  headerMid: {
+    flex: 1,
   },
   ownerName: {
-    flex: 1,
     color: COLORS.text,
     fontWeight: '700',
   },

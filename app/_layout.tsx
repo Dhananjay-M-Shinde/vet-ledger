@@ -26,7 +26,7 @@ function RootStack() {
       <Stack.Screen
         name="index"
         options={{
-          title: 'Vet Ledger',
+          title: 'PashuMitra',
           headerRight: () => (
             <Pressable
               onPress={() => router.push('/settings')}

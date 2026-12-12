@@ -22,3 +22,25 @@ export function formatIndianMobile(mobile: string): string {
   }
   return mobile;
 }
+
+export type AnimalAvatarKind = 'cow' | 'buffalo' | 'goat';
+
+/**
+ * Maps a free-text animal type string (English or Marathi transliteration)
+ * to one of the bundled livestock avatar icons.
+ */
+export function resolveAnimalAvatarKind(animalType?: string | null): AnimalAvatarKind {
+  const value = (animalType ?? '').trim().toLowerCase();
+  if (value.includes('buffalo') || value.includes('mhais') || value.includes('bhains')) {
+    return 'buffalo';
+  }
+  if (
+    value.includes('goat') ||
+    value.includes('sheli') ||
+    value.includes('bakri') ||
+    value.includes('sheep')
+  ) {
+    return 'goat';
+  }
+  return 'cow';
+}

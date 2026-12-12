@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Divider, Snackbar, Surface, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AnimalAvatar, PersonAvatar } from '../components/Avatars';
 import {
   getReport,
   listRecentVisits,
@@ -122,23 +123,28 @@ export default function HomeScreen() {
                 onPress={() => router.push('/settings')}
                 style={({ pressed }) => [styles.backupChipMain, pressed && styles.pressed]}
               >
-                <Text
-                  variant="labelLarge"
-                  style={
-                    pendingCount > 0 && !syncing
-                      ? styles.authWarnTitle
-                      : styles.authOkTitle
-                  }
-                >
-                  {syncing
-                    ? 'Backing up...'
-                    : pendingCount === 0
-                      ? 'All data backed up'
-                      : `${pendingCount} ${pendingCount === 1 ? 'entry' : 'entries'} waiting to back up`}
-                </Text>
-                <Text variant="bodySmall" style={styles.authBannerSub}>
-                  Signed in as {getDisplayUsername(user.email)}
-                </Text>
+                <View style={styles.vetBannerRow}>
+                  <PersonAvatar variant="vet" size={38} />
+                  <View style={styles.vetBannerText}>
+                    <Text
+                      variant="labelLarge"
+                      style={
+                        pendingCount > 0 && !syncing
+                          ? styles.authWarnTitle
+                          : styles.authOkTitle
+                      }
+                    >
+                      {syncing
+                        ? 'Backing up...'
+                        : pendingCount === 0
+                          ? 'All data backed up'
+                          : `${pendingCount} ${pendingCount === 1 ? 'entry' : 'entries'} waiting to back up`}
+                    </Text>
+                    <Text variant="bodySmall" style={styles.authBannerSub}>
+                      Signed in as {getDisplayUsername(user.email)}
+                    </Text>
+                  </View>
+                </View>
               </Pressable>
 
               {pendingCount > 0 && !syncing ? (
@@ -291,6 +297,7 @@ export default function HomeScreen() {
                         pressed && styles.visitRowPressed,
                       ]}
                     >
+                      <AnimalAvatar animalType={visit.animalType} size={38} />
                       <View style={styles.visitInfo}>
                         <Text variant="titleSmall" style={styles.visitOwner}>
                           {visit.ownerName}
@@ -383,6 +390,14 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingLeft: 14,
     paddingVertical: 10,
+  },
+  vetBannerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  vetBannerText: {
+    flex: 1,
   },
   backupNowChip: {
     minHeight: 48,

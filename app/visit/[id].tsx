@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, View, Pressable } from 'react-native';
 import { Button, Dialog, Divider, Portal, Snackbar, Surface, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddPaymentDialog } from '../../components/AddPaymentDialog';
+import { AnimalAvatar, PersonAvatar } from '../../components/Avatars';
 import {
   getVisitWithTotals,
   softDeletePayment,
@@ -161,7 +162,17 @@ export default function VisitDetailScreen() {
             Owner Profile ›
           </Button>
         </View>
-        <DetailRow label="Owner" value={owner.name} />
+        <View style={styles.avatarDetailRow}>
+          <PersonAvatar variant="owner" size={40} />
+          <View style={styles.avatarDetailText}>
+            <Text variant="bodySmall" style={styles.detailLabel}>
+              Owner
+            </Text>
+            <Text variant="bodyLarge" style={styles.detailValue}>
+              {owner.name}
+            </Text>
+          </View>
+        </View>
         <View style={styles.mobileDetailRow}>
           <View style={styles.mobileDetailInfo}>
             <Text variant="bodySmall" style={styles.detailLabel}>
@@ -189,14 +200,19 @@ export default function VisitDetailScreen() {
           <DetailRow label="Village / Location" value={visit.location ?? owner.village ?? ''} />
         ) : null}
         <DetailRow label="Visit Date" value={visit.visit_date} />
-        <DetailRow
-          label="Animal"
-          value={
-            visit.animal_type
-              ? `${visit.animal_type} (${visit.animal_count})`
-              : `${visit.animal_count} animal${visit.animal_count === 1 ? '' : 's'}`
-          }
-        />
+        <View style={styles.avatarDetailRow}>
+          <AnimalAvatar animalType={visit.animal_type} size={36} />
+          <View style={styles.avatarDetailText}>
+            <Text variant="bodySmall" style={styles.detailLabel}>
+              Animal
+            </Text>
+            <Text variant="bodyLarge" style={styles.detailValue}>
+              {visit.animal_type
+                ? `${visit.animal_type} (${visit.animal_count})`
+                : `${visit.animal_count} animal${visit.animal_count === 1 ? '' : 's'}`}
+            </Text>
+          </View>
+        </View>
         <DetailRow label="Disease" value={visit.disease} />
         {visit.treatment ? <DetailRow label="Treatment / Notes" value={visit.treatment} /> : null}
       </Surface>
@@ -456,6 +472,15 @@ const styles = StyleSheet.create({
   },
   detailRow: {
     marginBottom: 10,
+  },
+  avatarDetailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 10,
+  },
+  avatarDetailText: {
+    flex: 1,
   },
   detailLabel: {
     color: COLORS.textMuted,

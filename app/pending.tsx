@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { Snackbar, Surface, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PersonAvatar } from '../components/Avatars';
 import { getOwnerLedger, listPendingByOwner, type OwnerPendingSummary } from '../db/queries';
 import { formatINR } from '../lib/money';
 import { openPhoneDialer } from '../lib/phone';
@@ -96,6 +97,7 @@ export default function PendingScreen() {
               ]}
             >
               <View style={styles.ownerTopRow}>
+                <PersonAvatar variant="owner" size={42} />
                 <Text variant="titleMedium" style={styles.ownerName} numberOfLines={2}>
                   {item.name}
                 </Text>
@@ -232,9 +234,9 @@ const styles = StyleSheet.create({
   },
   ownerTopRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: 10,
   },
   ownerName: {
     flex: 1,

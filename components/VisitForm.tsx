@@ -30,6 +30,7 @@ import {
   type VisitFormValues,
 } from '../lib/visitSchema';
 import { zodResolver } from '../lib/zodResolver';
+import { AnimalAvatar } from './Avatars';
 import { ContactPickerDialog } from './ContactPickerDialog';
 import { DateStepperField } from './DateStepperField';
 
@@ -476,10 +477,12 @@ export function VisitForm({
                         }
                         style={({ pressed }) => [
                           styles.pillButton,
+                          styles.animalChipButton,
                           active && styles.pillButtonActive,
                           pressed && styles.pillButtonPressed,
                         ]}
                       >
+                        <AnimalAvatar animalType={animal} size={24} />
                         <Text
                           style={[
                             styles.pillText,
@@ -889,6 +892,11 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  animalChipButton: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingLeft: 10,
   },
   pillButtonActive: {
     borderColor: COLORS.primary,

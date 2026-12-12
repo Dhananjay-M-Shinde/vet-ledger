@@ -1,4 +1,4 @@
-# Vet Visit Ledger - Phase 1 Spec
+# PashuMitra (Vet Visit Ledger) - Phase 1 Spec
 
 Android app for a veterinary doctor (Satyajeet) to record farm visits, fees and payments, and to see pending dues. Offline-first with automatic cloud backup.
 

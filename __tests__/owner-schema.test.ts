@@ -1,5 +1,9 @@
 import { describe, expect, test } from '@jest/globals';
-import { formatIndianMobile, getOwnerInitials } from '../lib/ownerDisplay';
+import {
+  formatIndianMobile,
+  getOwnerInitials,
+  resolveAnimalAvatarKind,
+} from '../lib/ownerDisplay';
 import { ownerFormSchema, tryParseLivestockCount } from '../lib/ownerSchema';
 
 describe('ownerFormSchema', () => {
@@ -43,5 +47,14 @@ describe('ownerFormSchema', () => {
     expect(getOwnerInitials('Satyajeet')).toBe('SA');
     expect(getOwnerInitials('   ')).toBe('?');
     expect(formatIndianMobile('9876543210')).toBe('98765 43210');
+  });
+
+  test('resolveAnimalAvatarKind maps English and Marathi livestock names accurately', () => {
+    expect(resolveAnimalAvatarKind('Cow')).toBe('cow');
+    expect(resolveAnimalAvatarKind('Buffalo')).toBe('buffalo');
+    expect(resolveAnimalAvatarKind('Mhais')).toBe('buffalo');
+    expect(resolveAnimalAvatarKind('Goat')).toBe('goat');
+    expect(resolveAnimalAvatarKind('Sheli')).toBe('goat');
+    expect(resolveAnimalAvatarKind(null)).toBe('cow');
   });
 });

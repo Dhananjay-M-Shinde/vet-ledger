@@ -4,10 +4,11 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Snackbar, Surface, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddPaymentDialog } from '../../components/AddPaymentDialog';
+import { AnimalAvatar, PersonAvatar } from '../../components/Avatars';
 import { CollectOwnerPaymentDialog } from '../../components/CollectOwnerPaymentDialog';
 import { getOwnerLedger, type OwnerLedger, type VisitSearchRow } from '../../db/queries';
 import { formatINR } from '../../lib/money';
-import { formatIndianMobile, getOwnerInitials } from '../../lib/ownerDisplay';
+import { formatIndianMobile } from '../../lib/ownerDisplay';
 import { openPhoneDialer } from '../../lib/phone';
 import { sendDueReminder } from '../../lib/reminders';
 import { COLORS } from '../../lib/theme';
@@ -68,7 +69,6 @@ export default function OwnerLedgerScreen() {
   } = ledger;
 
   const hasPending = totalPending > 0;
-  const initials = getOwnerInitials(owner.name);
   const collectionPercent =
     totalBilled > 0 ? Math.min(100, Math.round((totalPaid / totalBilled) * 100)) : 0;
 
@@ -102,9 +102,7 @@ export default function OwnerLedgerScreen() {
         {/* Profile Hero Card */}
         <Surface style={styles.heroCard} elevation={1}>
           <View style={styles.profileRow}>
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>{initials}</Text>
-            </View>
+            <PersonAvatar variant="owner" size={64} />
 
             <View style={styles.profileInfo}>
               <Text variant="headlineSmall" style={styles.ownerName}>
@@ -238,9 +236,12 @@ export default function OwnerLedgerScreen() {
             </View>
 
             <View style={styles.statTile}>
-              <Text variant="bodySmall" style={styles.statLabel}>
-                Total Livestock
-              </Text>
+              <View style={styles.statHeaderRow}>
+                <Text variant="bodySmall" style={styles.statLabel}>
+                  Total Livestock
+                </Text>
+                <AnimalAvatar animalType="cow" size={24} />
+              </View>
               <Text variant="titleLarge" style={[styles.statValue, styles.primaryText]}>
                 {totalLivestock}
               </Text>
@@ -332,6 +333,7 @@ export default function OwnerLedgerScreen() {
                   ]}
                 >
                   <View style={styles.visitTopRow}>
+                    <AnimalAvatar animalType={visit.animalType} size={36} />
                     <Text variant="titleMedium" style={styles.visitDisease}>
                       {visit.disease}
                     </Text>
@@ -677,6 +679,12 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     marginBottom: 4,
     fontWeight: '600',
+  },
+  statHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 2,
   },
   statValue: {
     color: COLORS.text,

@@ -14,8 +14,9 @@ import {
   loadDeviceContacts,
   type DeviceContactEntry,
 } from '../lib/contacts';
-import { formatIndianMobile, getOwnerInitials } from '../lib/ownerDisplay';
+import { formatIndianMobile } from '../lib/ownerDisplay';
 import { COLORS } from '../lib/theme';
+import { PersonAvatar } from './Avatars';
 
 export interface ContactPickerDialogProps {
   visible: boolean;
@@ -206,9 +207,7 @@ export function ContactPickerDialog({
                 }}
                 style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
               >
-                <View style={styles.avatar}>
-                  <Text style={styles.avatarText}>{getOwnerInitials(item.name)}</Text>
-                </View>
+                <PersonAvatar variant="owner" size={42} />
 
                 <View style={styles.rowInfo}>
                   <Text variant="titleSmall" style={styles.rowName}>

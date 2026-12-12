@@ -18,6 +18,7 @@ import {
   TextInput,
 } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PersonAvatar } from '../components/Avatars';
 import { getPendingSyncCount } from '../db/queries';
 import { useAuth } from '../lib/auth';
 import { formatISTDateTime } from '../lib/dates';
@@ -151,17 +152,22 @@ export default function SettingsScreen() {
           ) : user ? (
             <View>
               <View style={styles.signedInBox}>
-                <Text variant="labelLarge" style={styles.signedInLabel}>
-                  Signed in
-                </Text>
-                <Text variant="headlineSmall" style={styles.signedInName}>
-                  {getDisplayUsername(user.email)}
-                </Text>
-                {user.email ? (
-                  <Text variant="bodySmall" style={styles.signedInEmail}>
-                    {user.email}
-                  </Text>
-                ) : null}
+                <View style={styles.signedInRow}>
+                  <PersonAvatar variant="vet" size={50} />
+                  <View style={styles.signedInTextWrap}>
+                    <Text variant="labelLarge" style={styles.signedInLabel}>
+                      Signed in
+                    </Text>
+                    <Text variant="headlineSmall" style={styles.signedInName}>
+                      {getDisplayUsername(user.email)}
+                    </Text>
+                    {user.email ? (
+                      <Text variant="bodySmall" style={styles.signedInEmail}>
+                        {user.email}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
               </View>
 
               <Button
@@ -474,6 +480,14 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 14,
     marginBottom: 14,
+  },
+  signedInRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  signedInTextWrap: {
+    flex: 1,
   },
   signedInLabel: {
     color: COLORS.successText,

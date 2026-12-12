@@ -3,9 +3,10 @@ import { useCallback, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { Button, Surface, Text, TextInput } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PersonAvatar } from '../components/Avatars';
 import { listOwners, type OwnerDirectoryRow } from '../db/queries';
 import { formatINR } from '../lib/money';
-import { formatIndianMobile, getOwnerInitials } from '../lib/ownerDisplay';
+import { formatIndianMobile } from '../lib/ownerDisplay';
 import { COLORS } from '../lib/theme';
 
 export default function OwnersScreen() {
@@ -97,9 +98,7 @@ export default function OwnersScreen() {
                 }
                 style={({ pressed }) => [styles.ownerPress, pressed && styles.pressed]}
               >
-                <View style={styles.avatar}>
-                  <Text style={styles.avatarText}>{getOwnerInitials(item.name)}</Text>
-                </View>
+                <PersonAvatar variant="owner" size={46} />
 
                 <View style={styles.ownerMain}>
                   <Text variant="titleMedium" style={styles.ownerName}>

@@ -85,21 +85,23 @@ export default function HomeScreen() {
           ]}
           elevation={1}
         >
-          <Text variant="labelLarge" style={styles.pendingCardLabel}>
-            Total Pending (All Owners)
-          </Text>
-          <Text
-            variant="displaySmall"
-            style={[
-              styles.pendingCardAmount,
-              hasPending ? styles.pendingText : styles.paidText,
-            ]}
-          >
-            {formatINR(report.pending)}
-          </Text>
-          <Text variant="bodySmall" style={styles.pendingCardHint}>
-            {hasPending ? 'Tap a visit below to record payment' : 'All dues settled'}
-          </Text>
+          <Pressable onPress={() => router.push('/pending')}>
+            <Text variant="labelLarge" style={styles.pendingCardLabel}>
+              Total Pending (All Owners)
+            </Text>
+            <Text
+              variant="displaySmall"
+              style={[
+                styles.pendingCardAmount,
+                hasPending ? styles.pendingText : styles.paidText,
+              ]}
+            >
+              {formatINR(report.pending)}
+            </Text>
+            <Text variant="bodySmall" style={styles.pendingCardHint}>
+              {hasPending ? 'Tap to view pending owners' : 'All dues settled'}
+            </Text>
+          </Pressable>
         </Surface>
 
         {/* Today's Summary Card */}
@@ -154,8 +156,16 @@ export default function HomeScreen() {
 
         {/* Quick Links */}
         <View style={styles.quickLinksRow}>
+          <Pressable
+            onPress={() => router.push('/pending')}
+            style={({ pressed }) => [
+              styles.quickLinkButton,
+              pressed && styles.quickLinkPressed,
+            ]}
+          >
+            <Text style={styles.quickLinkText}>Pending</Text>
+          </Pressable>
           {[
-            { label: 'Pending', step: 'Step 6' },
             { label: 'Reports', step: 'Step 7' },
             { label: 'Search', step: 'Step 7' },
           ].map((link) => (

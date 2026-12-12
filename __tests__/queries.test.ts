@@ -6,6 +6,7 @@ import migrations from '../db/migrations/migrations';
 import {
   addPayment,
   createVisit,
+  getOwnerLedger,
   getReport,
   getVisitWithTotals,
   listPendingByOwner,
@@ -526,5 +527,52 @@ describe('db/queries', () => {
     const report = getReport('2026-12-08', '2026-12-12', db);
     expect(report.billed).toBe(rupeesToPaise(2100));
     expect(report.pending).toBe(rupeesToPaise(1700));
+  });
+
+  test('getOwnerLedger aggregates billed, paid, pending and excludes soft-deleted visits', () => {
+    expect(getOwnerLedger('missing-id', db)).toBeNull();
+
+    const v1 = createVisit(
+      {
+        ownerName: 'Prakash Kulkarni',
+        mobile: '9850011223',
+        village: 'Shirur',
+        visitDate: '2026-12-05',
+        disease: 'Checkup',
+        totalFee: rupeesToPaise(1000),
+        received: rupeesToPaise(300),
+      },
+      db
+    );
+    const v2 = createVisit(
+      {
+        ownerName: 'Prakash Kulkarni',
+        mobile: '9850011223',
+        visitDate: '2026-12-10',
+        disease: 'Mastitis',
+        totalFee: rupeesToPaise(2000),
+        received: rupeesToPaise(500),
+      },
+      db
+    );
+    const v3 = createVisit(
+      {
+        ownerName: 'Prakash Kulkarni',
+        mobile: '9850011223',
+        visitDate: '2026-12-11',
+        disease: 'Deleted Visit',
+        totalFee: rupeesToPaise(900),
+      },
+      db
+    );
+    softDeleteVisit(v3.visitId, db);
+
+    const ledger = getOwnerLedger(v1.ownerId, db);
+    expect(ledger).not.toBeNull();
+    expect(ledger?.owner.name).toBe('Prakash Kulkarni');
+    expect(ledger?.visits.map((v) => v.visitId)).toEqual([v2.visitId, v1.visitId]);
+    expect(ledger?.totalBilled).toBe(rupeesToPaise(3000));
+    expect(ledger?.totalPaid).toBe(rupeesToPaise(800));
+    expect(ledger?.totalPending).toBe(rupeesToPaise(2200));
   });
 });

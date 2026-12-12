@@ -581,6 +581,52 @@ function queryVisitSummaries(
   });
 }
 
+export interface OwnerLedger {
+  owner: Owner;
+  visits: VisitSearchRow[];
+  totalBilled: number;
+  totalPaid: number;
+  totalPending: number;
+}
+
+/**
+ * Returns an active owner's details, all of their non-deleted visits with totals,
+ * and aggregate billed/paid/pending amounts in integer paise.
+ */
+export function getOwnerLedger(
+  ownerId: string,
+  database: AppDatabase = getDefaultDb()
+): OwnerLedger | null {
+  const owner = database
+    .select()
+    .from(owners)
+    .where(and(eq(owners.id, ownerId), eq(owners.deleted, 0)))
+    .get();
+
+  if (!owner) {
+    return null;
+  }
+
+  const ownerVisits = queryVisitSummaries(database, eq(visits.owner_id, ownerId));
+  let totalBilled = 0;
+  let totalPaid = 0;
+  let totalPending = 0;
+
+  for (const visit of ownerVisits) {
+    totalBilled += visit.totalFee;
+    totalPaid += visit.paid;
+    totalPending += visit.pending;
+  }
+
+  return {
+    owner,
+    visits: ownerVisits,
+    totalBilled,
+    totalPaid,
+    totalPending,
+  };
+}
+
 /**
  * Lists recent non-deleted visits ordered newest first, with computed paid/pending totals.
  */

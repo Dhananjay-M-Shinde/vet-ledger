@@ -8,6 +8,7 @@ export const owners = sqliteTable(
     name: text('name').notNull(),
     mobile: text('mobile').notNull(),
     village: text('village'),
+    livestock_count: integer('livestock_count').notNull().default(0),
     created_at: integer('created_at').notNull(),
     updated_at: integer('updated_at').notNull(),
     deleted: integer('deleted').notNull().default(0),

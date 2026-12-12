@@ -15,11 +15,14 @@ create table if not exists public.owners (
   name text not null,
   mobile text not null,
   village text,
+  livestock_count integer not null default 0,
   created_at bigint not null,
   updated_at bigint not null,
   deleted integer not null default 0,
   synced_at bigint
 );
+
+alter table public.owners add column if not exists livestock_count integer not null default 0;
 
 create table if not exists public.visits (
   id uuid primary key,

@@ -1,0 +1,39 @@
+import { describe, expect, test } from '@jest/globals';
+import { ownerFormSchema, tryParseLivestockCount } from '../lib/ownerSchema';
+
+describe('ownerFormSchema', () => {
+  test('tryParseLivestockCount handles blank, valid whole integers, and rejects invalid input', () => {
+    expect(tryParseLivestockCount('')).toBe(0);
+    expect(tryParseLivestockCount('0')).toBe(0);
+    expect(tryParseLivestockCount('25')).toBe(25);
+    expect(tryParseLivestockCount('-1')).toBeNull();
+    expect(tryParseLivestockCount('2.5')).toBeNull();
+    expect(tryParseLivestockCount('abc')).toBeNull();
+  });
+
+  test('validates a complete owner profile', () => {
+    const result = ownerFormSchema.safeParse({
+      name: 'Ramesh Patil',
+      mobile: '+91 98765 43210',
+      village: 'Baramati',
+      livestockCount: '8',
+    });
+    expect(result.success).toBe(true);
+  });
+
+  test('rejects missing name, invalid mobile, and negative or decimal livestock count', () => {
+    const result = ownerFormSchema.safeParse({
+      name: '   ',
+      mobile: '1234',
+      village: '',
+      livestockCount: '3.5',
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const fields = result.error.issues.map((issue) => issue.path[0]);
+      expect(fields).toContain('name');
+      expect(fields).toContain('mobile');
+      expect(fields).toContain('livestockCount');
+    }
+  });
+});

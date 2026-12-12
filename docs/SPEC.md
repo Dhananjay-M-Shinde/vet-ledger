@@ -6,11 +6,12 @@ Android app for a veterinary doctor (Satyajeet) to record farm visits, fees and 
 
 **In Phase 1**
 - Add, edit and view visits (offline)
+- Create, update and view cow owner profiles (including total livestock, visit & payment summary)
 - Owner autocomplete
 - Record later payments against a visit
 - Pending dues list with Call button
 - Reports (day, month, custom range)
-- Search
+- Search (visits and owners)
 - Account login (Supabase Email/Password for provisioned vets), automatic backup to cloud, restore on a new phone
 - Backup status indicator
 
@@ -45,6 +46,7 @@ Android app for a veterinary doctor (Satyajeet) to record farm visits, fees and 
 | name | text NOT NULL | |
 | mobile | text NOT NULL | 10 digits, normalized (strip +91, spaces) |
 | village | text | |
+| livestock_count | integer | default 0, total livestock owned |
 | created_at | integer | epoch ms |
 | updated_at | integer | epoch ms, update on every change |
 | deleted | integer | 0/1 |
@@ -128,7 +130,7 @@ Add an index on `(vet_id, updated_at)` for each table.
 - Large card: total pending amount (all owners)
 - Today: visits count, billed, collected
 - Primary button: **+ Add Visit**
-- Quick links: Pending, Reports, Search
+- Quick links: Owners, Pending, Reports, Search
 - Backup status chip
 
 ### Add / Edit Visit
@@ -148,8 +150,15 @@ Fields in order: Date (default today), Owner (autocomplete by name or mobile; se
 - Call button on each row (opens the phone dialer)
 - Tap goes to Owner Ledger
 
-### Owner Ledger
-- Owner details and total pending
+### Owners Directory
+- Search all active owners by name, mobile, or village
+- **+ Add Owner** button
+- List showing livestock count, visit count, and pending/paid status; tap goes to Owner Profile
+
+### Owner Profile & Ledger
+- Owner profile details (name, mobile, village, total livestock) with Call and Edit Profile buttons
+- Totals: total visits, total livestock, total money (billed), total received (paid), and total pending
+- **+ Add Visit** button pre-filled with that owner's details
 - All visits with total, paid, pending, and an Add payment shortcut
 
 ### Reports

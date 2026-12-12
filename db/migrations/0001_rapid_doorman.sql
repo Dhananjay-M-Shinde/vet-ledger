@@ -1,0 +1,1 @@
+ALTER TABLE `owners` ADD `livestock_count` integer DEFAULT 0 NOT NULL;

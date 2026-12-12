@@ -1,5 +1,5 @@
 import type { SQL } from 'drizzle-orm';
-import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { isValidDateString, nowEpochMs, todayIST } from '../lib/dates';
 import { generateUUID } from '../lib/uuid';
@@ -108,6 +108,7 @@ function findOrCreateActiveOwner(
       name: params.ownerName,
       mobile: params.mobile,
       village: params.village,
+      livestock_count: 0,
       created_at: params.now,
       updated_at: params.now,
       deleted: 0,
@@ -606,9 +607,257 @@ function queryVisitSummaries(
   });
 }
 
+export interface CreateOwnerInput {
+  name: string;
+  mobile: string;
+  village?: string | null;
+  livestockCount?: number;
+}
+
+export interface UpdateOwnerInput {
+  ownerId: string;
+  name: string;
+  mobile: string;
+  village?: string | null;
+  livestockCount: number;
+}
+
+export interface OwnerDirectoryRow {
+  ownerId: string;
+  name: string;
+  mobile: string;
+  village: string | null;
+  livestockCount: number;
+  totalVisits: number;
+  totalBilled: number;
+  totalPaid: number;
+  totalPending: number;
+  updatedAt: number;
+}
+
+/**
+ * Returns an active (non-deleted) owner by id, or null if missing/deleted.
+ */
+export function getOwnerById(
+  ownerId: string,
+  database: AppDatabase = getDefaultDb()
+): Owner | null {
+  return (
+    database
+      .select()
+      .from(owners)
+      .where(and(eq(owners.id, ownerId), eq(owners.deleted, 0)))
+      .get() ?? null
+  );
+}
+
+/**
+ * Creates a new owner profile with normalized 10-digit mobile and integer livestock count.
+ * Rejects duplicate mobile numbers among active owners.
+ */
+export function createOwner(
+  input: CreateOwnerInput,
+  database: AppDatabase = getDefaultDb()
+): Owner {
+  const name = input.name.trim();
+  if (!name) {
+    throw new Error('Owner name is required');
+  }
+  const normalizedMobile = normalizeMobile(input.mobile);
+  const village = input.village?.trim() || null;
+  const livestockCount = input.livestockCount ?? 0;
+  assertNonNegativeInteger(livestockCount, 'Total livestock');
+
+  const created = database.transaction((tx) => {
+    const duplicate = tx
+      .select({ id: owners.id })
+      .from(owners)
+      .where(and(eq(owners.mobile, normalizedMobile), eq(owners.deleted, 0)))
+      .get();
+
+    if (duplicate) {
+      throw new Error('An owner with this mobile number already exists');
+    }
+
+    const now = nowEpochMs();
+    const id = generateUUID();
+    const record: Owner = {
+      id,
+      name,
+      mobile: normalizedMobile,
+      village,
+      livestock_count: livestockCount,
+      created_at: now,
+      updated_at: now,
+      deleted: 0,
+      synced_at: null,
+    };
+
+    tx.insert(owners).values(record).run();
+    return record;
+  });
+
+  notifyDbWrite();
+  return created;
+}
+
+/**
+ * Updates an active owner profile (name, mobile, village, livestock_count) and bumps updated_at.
+ * Rejects duplicate mobile numbers used by another active owner.
+ */
+export function updateOwner(
+  input: UpdateOwnerInput,
+  database: AppDatabase = getDefaultDb()
+): Owner {
+  const name = input.name.trim();
+  if (!name) {
+    throw new Error('Owner name is required');
+  }
+  const normalizedMobile = normalizeMobile(input.mobile);
+  const village = input.village?.trim() || null;
+  assertNonNegativeInteger(input.livestockCount, 'Total livestock');
+
+  const updated = database.transaction((tx) => {
+    const existing = tx
+      .select()
+      .from(owners)
+      .where(and(eq(owners.id, input.ownerId), eq(owners.deleted, 0)))
+      .get();
+
+    if (!existing) {
+      throw new Error('Owner not found');
+    }
+
+    const duplicate = tx
+      .select({ id: owners.id })
+      .from(owners)
+      .where(
+        and(
+          eq(owners.mobile, normalizedMobile),
+          eq(owners.deleted, 0),
+          ne(owners.id, input.ownerId)
+        )
+      )
+      .get();
+
+    if (duplicate) {
+      throw new Error('Another owner already uses this mobile number');
+    }
+
+    const now = Math.max(nowEpochMs(), existing.updated_at + 1, (existing.synced_at ?? 0) + 1);
+    tx.update(owners)
+      .set({
+        name,
+        mobile: normalizedMobile,
+        village,
+        livestock_count: input.livestockCount,
+        updated_at: now,
+      })
+      .where(and(eq(owners.id, input.ownerId), eq(owners.deleted, 0)))
+      .run();
+
+    return {
+      ...existing,
+      name,
+      mobile: normalizedMobile,
+      village,
+      livestock_count: input.livestockCount,
+      updated_at: now,
+    };
+  });
+
+  notifyDbWrite();
+  return updated;
+}
+
+/**
+ * Lists all active owners (including owners with 0 visits) filtered optionally by
+ * name, mobile, or village, along with computed visit and money totals.
+ */
+export function listOwners(
+  query = '',
+  database: AppDatabase = getDefaultDb()
+): OwnerDirectoryRow[] {
+  const visitPaid = database.$with('visit_paid').as(
+    database
+      .select({
+        visit_id: payments.visit_id,
+        paid: sql<number>`COALESCE(SUM(${payments.amount}), 0)`.as('paid'),
+      })
+      .from(payments)
+      .where(eq(payments.deleted, 0))
+      .groupBy(payments.visit_id)
+  );
+
+  const ownerTotals = database.$with('owner_totals').as(
+    database
+      .select({
+        owner_id: visits.owner_id,
+        visit_count: sql<number>`COUNT(${visits.id})`.as('visit_count'),
+        total_billed: sql<number>`COALESCE(SUM(${visits.total_fee}), 0)`.as('total_billed'),
+        total_paid: sql<number>`COALESCE(SUM(COALESCE(${visitPaid.paid}, 0)), 0)`.as('total_paid'),
+      })
+      .from(visits)
+      .leftJoin(visitPaid, eq(visitPaid.visit_id, visits.id))
+      .where(eq(visits.deleted, 0))
+      .groupBy(visits.owner_id)
+  );
+
+  const trimmed = query.trim();
+  const mobileDigits = trimmed.replace(/[\s\-()]/g, '').replace(/^\+91/, '');
+  const whereClause = trimmed
+    ? and(
+        eq(owners.deleted, 0),
+        or(
+          sql`${owners.name} LIKE ${`%${escapeLikePattern(trimmed)}%`} ESCAPE '!'`,
+          sql`${owners.mobile} LIKE ${`%${escapeLikePattern(mobileDigits || trimmed)}%`} ESCAPE '!'`,
+          sql`COALESCE(${owners.village}, '') LIKE ${`%${escapeLikePattern(trimmed)}%`} ESCAPE '!'`
+        )
+      )
+    : eq(owners.deleted, 0);
+
+  const rows = database
+    .with(visitPaid, ownerTotals)
+    .select({
+      ownerId: owners.id,
+      name: owners.name,
+      mobile: owners.mobile,
+      village: owners.village,
+      livestockCount: owners.livestock_count,
+      totalVisits: sql<number>`COALESCE(${ownerTotals.visit_count}, 0)`,
+      totalBilled: sql<number>`COALESCE(${ownerTotals.total_billed}, 0)`,
+      totalPaid: sql<number>`COALESCE(${ownerTotals.total_paid}, 0)`,
+      updatedAt: owners.updated_at,
+    })
+    .from(owners)
+    .leftJoin(ownerTotals, eq(ownerTotals.owner_id, owners.id))
+    .where(whereClause)
+    .orderBy(desc(owners.updated_at), asc(owners.name))
+    .all();
+
+  return rows.map((row) => {
+    const totalBilled = Number(row.totalBilled);
+    const totalPaid = Number(row.totalPaid);
+    return {
+      ownerId: row.ownerId,
+      name: row.name,
+      mobile: row.mobile,
+      village: row.village,
+      livestockCount: Number(row.livestockCount),
+      totalVisits: Number(row.totalVisits),
+      totalBilled,
+      totalPaid,
+      totalPending: totalBilled - totalPaid,
+      updatedAt: Number(row.updatedAt),
+    };
+  });
+}
+
 export interface OwnerLedger {
   owner: Owner;
   visits: VisitSearchRow[];
+  totalVisits: number;
+  totalLivestock: number;
   totalBilled: number;
   totalPaid: number;
   totalPending: number;
@@ -616,7 +865,7 @@ export interface OwnerLedger {
 
 /**
  * Returns an active owner's details, all of their non-deleted visits with totals,
- * and aggregate billed/paid/pending amounts in integer rupees.
+ * and aggregate visit/livestock/billed/paid/pending totals in integer rupees.
  */
 export function getOwnerLedger(
   ownerId: string,
@@ -646,6 +895,8 @@ export function getOwnerLedger(
   return {
     owner,
     visits: ownerVisits,
+    totalVisits: ownerVisits.length,
+    totalLivestock: owner.livestock_count,
     totalBilled,
     totalPaid,
     totalPending,

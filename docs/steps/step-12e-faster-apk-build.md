@@ -10,7 +10,7 @@
 4. **`.github/workflows/build-android-apk.yml`**
    - Added `paths-ignore` on `push` (`docs/**`, `**/*.md`, `supabase/**`, `scripts/**`) so documentation, SQL, or script-only commits do not trigger an Android build.
    - Updated `npm ci` to use `--prefer-offline --no-audit --no-fund`.
-   - Added `--no-wait` by default on `eas build` (with a manual `workflow_dispatch` `wait_for_build` toggle defaulting to `false`) so GitHub Actions finishes in ~1–2 minutes instead of holding a runner idle for the full ~15–20 minute EAS build.
+   - Configured `eas build --non-interactive --json`, then downloads the built `.apk` from `artifacts.buildUrl` and uploads it directly as a GitHub Actions Artifact (`vet-ledger-<profile>-apk`).
 
 ## Why EAS Builds Still Take ~15–20 Minutes When Native Code Compiles
 - On the Expo Free plan, EAS Android builds run on a medium Linux worker and compile React Native's native C++/NDK/Hermes layers alongside native modules (`expo-sqlite`, `react-native-screens`, `react-native-gesture-handler`, etc.) from scratch when native layers aren't prebuilt.

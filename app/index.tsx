@@ -240,9 +240,10 @@ export default function HomeScreen() {
         </Button>
 
         {/* Quick Links */}
-        <View style={styles.quickLinksRow}>
+        <View style={styles.quickLinksGrid}>
           {(
             [
+              { label: 'Owners', route: '/owners' },
               { label: 'Pending', route: '/pending' },
               { label: 'Reports', route: '/reports' },
               { label: 'Search', route: '/search' },
@@ -514,13 +515,15 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '700',
   },
-  quickLinksRow: {
+  quickLinksGrid: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
     marginBottom: 14,
   },
   quickLinkButton: {
-    flex: 1,
+    flexBasis: '45%',
+    flexGrow: 1,
     minHeight: 48,
     borderRadius: 10,
     borderWidth: 1.5,

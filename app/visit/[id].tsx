@@ -143,9 +143,22 @@ export default function VisitDetailScreen() {
 
       {/* Visit Details Card */}
       <Surface style={styles.card} elevation={1}>
-        <Text variant="titleSmall" style={styles.sectionTitle}>
-          Visit Details
-        </Text>
+        <View style={styles.paymentsHeader}>
+          <Text variant="titleSmall" style={styles.sectionTitleInline}>
+            Visit Details
+          </Text>
+          <Button
+            mode="text"
+            onPress={() =>
+              router.push({
+                pathname: '/owner/[id]',
+                params: { id: owner.id },
+              })
+            }
+          >
+            Owner Profile ›
+          </Button>
+        </View>
         <DetailRow label="Owner" value={owner.name} />
         <DetailRow label="Mobile" value={owner.mobile} />
         {visit.location || owner.village ? (

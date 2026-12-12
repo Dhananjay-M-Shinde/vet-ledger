@@ -6,12 +6,15 @@ import migrations from '../db/migrations/migrations';
 import {
   addPayment,
   clearLocalData,
+  createOwner,
   createVisit,
+  getOwnerById,
   getOwnerLedger,
   getPendingSyncCount,
   getReport,
   getVisitWithTotals,
   hasLocalData,
+  listOwners,
   listPendingByOwner,
   listRecentVisits,
   listVisitsInRange,
@@ -21,6 +24,7 @@ import {
   searchOwners,
   softDeletePayment,
   softDeleteVisit,
+  updateOwner,
   updateVisit,
   type AppDatabase,
 } from '../db/queries';
@@ -678,5 +682,110 @@ describe('db/queries', () => {
 
     clearLocalData(db);
     expect(hasLocalData(db)).toBe(false);
+  });
+
+  test('createOwner, updateOwner, getOwnerById, listOwners, and getOwnerLedger manage profiles & livestock', () => {
+    const created = createOwner(
+      {
+        name: 'Suresh Gaikwad',
+        mobile: '+91 98220 11223',
+        village: 'Phaltan',
+        livestockCount: 14,
+      },
+      db
+    );
+
+    expect(created.id).toMatch(UUID_V4_REGEX);
+    expect(created.mobile).toBe('9822011223');
+    expect(created.livestock_count).toBe(14);
+    expect(getPendingSyncCount(db)).toBe(1);
+
+    // Duplicate active mobile rejected
+    expect(() =>
+      createOwner(
+        {
+          name: 'Duplicate',
+          mobile: '9822011223',
+          livestockCount: 2,
+        },
+        db
+      )
+    ).toThrow('An owner with this mobile number already exists');
+
+    // Add a visit for this owner and verify totals before & after profile update
+    createVisit(
+      {
+        ownerName: 'Suresh Gaikwad',
+        mobile: '9822011223',
+        visitDate: '2026-12-13',
+        disease: 'Fever',
+        totalFee: parseRupees(1200),
+        received: parseRupees(500),
+      },
+      db
+    );
+
+    const another = createOwner(
+      {
+        name: 'Mahesh Kale',
+        mobile: '9822099999',
+        village: 'Baramati',
+        livestockCount: 6,
+      },
+      db
+    );
+
+    // Cannot change mobile to another active owner's mobile
+    expect(() =>
+      updateOwner(
+        {
+          ownerId: created.id,
+          name: 'Suresh Gaikwad',
+          mobile: another.mobile,
+          village: 'Phaltan',
+          livestockCount: 16,
+        },
+        db
+      )
+    ).toThrow('Another owner already uses this mobile number');
+
+    const syncTime = created.updated_at + 100;
+    markRowsSynced('owners', [created.id], syncTime, syncTime, db);
+
+    const updated = updateOwner(
+      {
+        ownerId: created.id,
+        name: 'Suresh R. Gaikwad',
+        mobile: '9822011224',
+        village: 'Satara',
+        livestockCount: 18,
+      },
+      db
+    );
+    expect(updated.name).toBe('Suresh R. Gaikwad');
+    expect(updated.mobile).toBe('9822011224');
+    expect(updated.village).toBe('Satara');
+    expect(updated.livestock_count).toBe(18);
+    expect(updated.updated_at).toBeGreaterThan(syncTime);
+
+    const fetched = getOwnerById(created.id, db);
+    expect(fetched?.livestock_count).toBe(18);
+
+    const ledger = getOwnerLedger(created.id, db);
+    expect(ledger).not.toBeNull();
+    expect(ledger?.totalVisits).toBe(1);
+    expect(ledger?.totalLivestock).toBe(18);
+    expect(ledger?.totalBilled).toBe(1200);
+    expect(ledger?.totalPaid).toBe(500);
+    expect(ledger?.totalPending).toBe(700);
+
+    // listOwners returns owners both with and without visits and supports search
+    const allOwners = listOwners('', db);
+    expect(allOwners).toHaveLength(2);
+    const filtered = listOwners('Satara', db);
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0]?.ownerId).toBe(created.id);
+    expect(filtered[0]?.totalPending).toBe(700);
+    expect(filtered[0]?.livestockCount).toBe(18);
   });
 });

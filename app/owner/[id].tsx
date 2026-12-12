@@ -48,7 +48,8 @@ export default function OwnerLedgerScreen() {
     );
   }
 
-  const { owner, visits, totalBilled, totalPaid, totalPending } = ledger;
+  const { owner, visits, totalVisits, totalLivestock, totalBilled, totalPaid, totalPending } =
+    ledger;
   const hasPending = totalPending > 0;
 
   const handleCall = async () => {
@@ -67,7 +68,7 @@ export default function OwnerLedgerScreen() {
           { paddingBottom: Math.max(insets.bottom, 16) + 28 },
         ]}
       >
-        {/* Owner Details & Totals Card */}
+        {/* Owner Profile & Totals Card */}
         <Surface style={styles.card} elevation={1}>
           <View style={styles.ownerHeader}>
             <View style={styles.ownerHeaderInfo}>
@@ -80,18 +81,36 @@ export default function OwnerLedgerScreen() {
               </Text>
             </View>
 
-            <Pressable
-              onPress={() => {
-                void handleCall();
-              }}
-              style={({ pressed }) => [
-                styles.callButton,
-                pressed && styles.pressed,
-              ]}
-              accessibilityLabel={`Call ${owner.name}`}
-            >
-              <Text style={styles.callButtonText}>Call</Text>
-            </Pressable>
+            <View style={styles.headerActions}>
+              <Pressable
+                onPress={() =>
+                  router.push({
+                    pathname: '/owner/edit/[id]',
+                    params: { id: owner.id },
+                  })
+                }
+                style={({ pressed }) => [
+                  styles.editButton,
+                  pressed && styles.pressed,
+                ]}
+                accessibilityLabel={`Edit ${owner.name}`}
+              >
+                <Text style={styles.editButtonText}>Edit</Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  void handleCall();
+                }}
+                style={({ pressed }) => [
+                  styles.callButton,
+                  pressed && styles.pressed,
+                ]}
+                accessibilityLabel={`Call ${owner.name}`}
+              >
+                <Text style={styles.callButtonText}>Call</Text>
+              </Pressable>
+            </View>
           </View>
 
           <View
@@ -122,7 +141,26 @@ export default function OwnerLedgerScreen() {
           <View style={styles.totalsRow}>
             <View style={styles.totalBox}>
               <Text variant="bodySmall" style={styles.totalLabel}>
-                Total Billed
+                Total Visits
+              </Text>
+              <Text variant="titleMedium" style={styles.totalValue}>
+                {totalVisits}
+              </Text>
+            </View>
+            <View style={styles.totalBox}>
+              <Text variant="bodySmall" style={styles.totalLabel}>
+                Total Livestock
+              </Text>
+              <Text variant="titleMedium" style={styles.totalValue}>
+                {totalLivestock}
+              </Text>
+            </View>
+          </View>
+
+          <View style={[styles.totalsRow, styles.totalsRowSecond]}>
+            <View style={styles.totalBox}>
+              <Text variant="bodySmall" style={styles.totalLabel}>
+                Total Money
               </Text>
               <Text variant="titleMedium" style={styles.totalValue}>
                 {formatINR(totalBilled)}
@@ -130,13 +168,32 @@ export default function OwnerLedgerScreen() {
             </View>
             <View style={styles.totalBox}>
               <Text variant="bodySmall" style={styles.totalLabel}>
-                Total Paid
+                Total Received
               </Text>
               <Text variant="titleMedium" style={[styles.totalValue, styles.paidText]}>
                 {formatINR(totalPaid)}
               </Text>
             </View>
           </View>
+
+          <Button
+            mode="contained"
+            onPress={() =>
+              router.push({
+                pathname: '/add-visit',
+                params: {
+                  ownerName: owner.name,
+                  mobile: owner.mobile,
+                  village: owner.village ?? '',
+                },
+              })
+            }
+            contentStyle={styles.addVisitBtnContent}
+            labelStyle={styles.addVisitBtnLabel}
+            style={styles.addVisitBtn}
+          >
+            + Add Visit
+          </Button>
         </Surface>
 
         {/* All Visits */}
@@ -315,9 +372,29 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     marginTop: 2,
   },
+  headerActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  editButton: {
+    minHeight: 48,
+    minWidth: 64,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editButtonText: {
+    color: COLORS.text,
+    fontWeight: '700',
+    fontSize: 15,
+  },
   callButton: {
     minHeight: 48,
-    minWidth: 78,
+    minWidth: 68,
     paddingHorizontal: 14,
     borderRadius: 10,
     borderWidth: 1.5,
@@ -370,6 +447,20 @@ const styles = StyleSheet.create({
   totalsRow: {
     flexDirection: 'row',
     gap: 10,
+  },
+  totalsRowSecond: {
+    marginTop: 10,
+  },
+  addVisitBtn: {
+    marginTop: 14,
+    borderRadius: 12,
+  },
+  addVisitBtnContent: {
+    minHeight: 48,
+  },
+  addVisitBtnLabel: {
+    fontSize: 16,
+    fontWeight: '700',
   },
   totalBox: {
     flex: 1,

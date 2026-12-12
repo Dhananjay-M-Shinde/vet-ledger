@@ -45,11 +45,14 @@ function RootStack() {
         }}
       />
       <Stack.Screen name="add-visit" options={{ title: 'Add Visit' }} />
+      <Stack.Screen name="owners" options={{ title: 'Cow Owners' }} />
+      <Stack.Screen name="owner/new" options={{ title: 'Add Owner' }} />
+      <Stack.Screen name="owner/edit/[id]" options={{ title: 'Edit Owner' }} />
       <Stack.Screen name="pending" options={{ title: 'Pending Dues' }} />
       <Stack.Screen name="reports" options={{ title: 'Reports' }} />
       <Stack.Screen name="search" options={{ title: 'Search' }} />
       <Stack.Screen name="settings" options={{ title: 'Settings' }} />
-      <Stack.Screen name="owner/[id]" options={{ title: 'Owner Ledger' }} />
+      <Stack.Screen name="owner/[id]" options={{ title: 'Owner Profile' }} />
       <Stack.Screen name="visit/[id]" options={{ title: 'Visit Detail' }} />
       <Stack.Screen name="visit/edit/[id]" options={{ title: 'Edit Visit' }} />
     </Stack>

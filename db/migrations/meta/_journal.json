@@ -8,6 +8,13 @@
       "when": 1797080764015,
       "tag": "0000_modern_lilith",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1797106249455,
+      "tag": "0001_rapid_doorman",
+      "breakpoints": true
     }
   ]
 }

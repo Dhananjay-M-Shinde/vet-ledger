@@ -6,6 +6,7 @@ import initSqlJs, { type Database as SqlJsNativeDatabase } from 'sql.js';
 import migrations from '../db/migrations/migrations';
 import {
   addPayment,
+  createOwner,
   createVisit,
   getPendingSyncCount,
   getReport,
@@ -14,6 +15,7 @@ import {
   restoreBackupData,
   softDeletePayment,
   softDeleteVisit,
+  updateOwner,
   type AppDatabase,
 } from '../db/queries';
 import * as schema from '../db/schema';
@@ -483,5 +485,71 @@ describe('lib/sync pushBackup', () => {
     });
     expect(res.status).toBe('empty-cloud');
     expect(res.counts).toEqual({ owners: 0, visits: 0, payments: 0 });
+  });
+
+  test('pushBackup and pullRestore preserve owner livestock_count updates', async () => {
+    const { client, store } = createFakeSupabase();
+    const owner = createOwner(
+      {
+        name: 'Dinkar Pawar',
+        mobile: '9850011223',
+        village: 'Indapur',
+        livestockCount: 12,
+      },
+      db
+    );
+
+    const firstPush = await pushBackup({
+      supabase: client,
+      database: db,
+      persistLastBackup: false,
+    });
+    expect(firstPush.status).toBe('synced');
+    expect(store.owners.get(owner.id)?.livestock_count).toBe(12);
+
+    updateOwner(
+      {
+        ownerId: owner.id,
+        name: 'Dinkar Pawar',
+        mobile: '9850011223',
+        village: 'Indapur',
+        livestockCount: 15,
+      },
+      db
+    );
+    const secondPush = await pushBackup({
+      supabase: client,
+      database: db,
+      persistLastBackup: false,
+    });
+    expect(secondPush.status).toBe('synced');
+    expect(store.owners.get(owner.id)?.livestock_count).toBe(15);
+
+    // Restore into a fresh DB
+    const restoreSqlite = new sqlModule.Database();
+    restoreSqlite.run('PRAGMA foreign_keys = ON;');
+    for (const entry of migrations.journal.entries) {
+      const key = `m${entry.idx.toString().padStart(4, '0')}` as keyof typeof migrations.migrations;
+      const sqlText = migrations.migrations[key];
+      for (const statement of sqlText.split('--> statement-breakpoint')) {
+        const trimmed = statement.trim();
+        if (trimmed) {
+          restoreSqlite.run(trimmed);
+        }
+      }
+    }
+    const restoreDb = drizzle(restoreSqlite, { schema }) as AppDatabase;
+
+    const restored = await pullRestore({
+      supabase: client,
+      database: restoreDb,
+      persistLastBackup: false,
+    });
+    expect(restored.status).toBe('restored');
+    const restoredOwners = restoreDb.select().from(owners).all();
+    expect(restoredOwners).toHaveLength(1);
+    expect(restoredOwners[0]?.livestock_count).toBe(15);
+
+    restoreSqlite.close();
   });
 });

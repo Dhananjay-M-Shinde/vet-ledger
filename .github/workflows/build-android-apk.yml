@@ -20,11 +20,6 @@ on:
         options:
           - preview
           - development
-      wait_for_build:
-        description: Wait in GitHub Actions until EAS finishes (uses more CI minutes)
-        required: false
-        default: false
-        type: boolean
 
 concurrency:
   group: android-apk-${{ github.ref }}
@@ -61,4 +56,20 @@ jobs:
           token: ${{ secrets.EXPO_TOKEN }}
 
       - name: Build Android APK on EAS
-        run: eas build --platform android --profile ${{ inputs.profile || 'preview' }} --non-interactive ${{ inputs.wait_for_build && '' || '--no-wait' }}
+        env:
+          BUILD_PROFILE: ${{ inputs.profile || 'preview' }}
+        run: eas build --platform android --profile "$BUILD_PROFILE" --non-interactive --json > eas-build.json
+
+      - name: Download built APK
+        env:
+          BUILD_PROFILE: ${{ inputs.profile || 'preview' }}
+        run: |
+          APK_URL=$(node -e "const data = JSON.parse(require('fs').readFileSync('eas-build.json', 'utf8')); const build = Array.isArray(data) ? data[0] : data; const url = build?.artifacts?.buildUrl; if (!url) { console.error('Missing artifacts.buildUrl in eas-build.json'); process.exit(1); } process.stdout.write(url);")
+          curl -fsSL "$APK_URL" -o "vet-ledger-${BUILD_PROFILE}.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vet-ledger-${{ inputs.profile || 'preview' }}-apk
+          path: vet-ledger-${{ inputs.profile || 'preview' }}.apk
+          if-no-files-found: error

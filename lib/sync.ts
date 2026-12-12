@@ -285,6 +285,7 @@ function mapCloudOwner(row: Record<string, any>): Owner {
     name: String(row.name),
     mobile: String(row.mobile),
     village: row.village ?? null,
+    livestock_count: Number(row.livestock_count ?? 0),
     created_at: Number(row.created_at),
     updated_at: Number(row.updated_at),
     deleted: Number(row.deleted ?? 0),

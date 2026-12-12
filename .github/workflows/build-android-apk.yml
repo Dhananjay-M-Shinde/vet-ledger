@@ -49,14 +49,14 @@ jobs:
       - name: Run Jest unit tests
         run: npm test
 
-      - name: Setup JDK 17
+      - name: Setup Java JDK 17
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
           distribution: 'temurin'
+          java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK Licenses
+        run: yes | sdkmanager --licenses || true
 
       - name: Cache Gradle and Android build cache
         uses: actions/cache@v4
@@ -75,15 +75,19 @@ jobs:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
 
-      - name: Build Android APK locally on runner
+      - name: Build Android APK Locally on Runner
         env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           BUILD_PROFILE: ${{ inputs.profile || 'preview' }}
-          GRADLE_OPTS: -Xmx4g -Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.daemon=false
-        run: eas build --platform android --profile "$BUILD_PROFILE" --local --non-interactive --output "vet-ledger-${BUILD_PROFILE}.apk"
+          ORG_GRADLE_PROJECT_reactNativeArchitectures: "armeabi-v7a,arm64-v8a"
+          GRADLE_OPTS: "-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.daemon=false -Dorg.gradle.internal.http.socketTimeout=120000 -Dorg.gradle.internal.http.connectionTimeout=120000 -Dorg.gradle.internal.repository.max.retries=5"
+        run: |
+          eas build --platform android --profile "$BUILD_PROFILE" --local --non-interactive --output="./vet-ledger-${BUILD_PROFILE}.apk"
 
-      - name: Upload APK artifact
+      - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: vet-ledger-${{ inputs.profile || 'preview' }}-apk
-          path: vet-ledger-${{ inputs.profile || 'preview' }}.apk
+          name: VetLedger-Android-APK
+          path: ./vet-ledger-${{ inputs.profile || 'preview' }}.apk
           if-no-files-found: error
+          retention-days: 14

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { normalizeMobile } from '../db/queries';
 import { isValidDateString } from './dates';
-import { rupeesToPaise } from './money';
+import { formatINR, rupeesToPaise } from './money';
 
 export interface VisitFormValues {
   visitDate: string;
@@ -115,3 +115,19 @@ export const visitFormSchema = z
       });
     }
   });
+
+export function createVisitFormSchema(minTotalFeePaise = 0) {
+  return visitFormSchema.superRefine((data, ctx) => {
+    if (minTotalFeePaise <= 0) {
+      return;
+    }
+    const totalPaise = tryParseRupeesToPaise(data.totalFee, null);
+    if (totalPaise !== null && totalPaise < minTotalFeePaise) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['totalFee'],
+        message: `Total fee cannot be less than already received (${formatINR(minTotalFeePaise)})`,
+      });
+    }
+  });
+}

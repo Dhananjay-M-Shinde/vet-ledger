@@ -1,36 +1,147 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { Button, Snackbar, Surface, Text } from 'react-native-paper';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Button, Divider, Snackbar, Surface, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  getReport,
+  listRecentVisits,
+  type ReportSummary,
+  type VisitSearchRow,
+} from '../db/queries';
+import { todayIST } from '../lib/dates';
+import { formatINR } from '../lib/money';
 import { COLORS } from '../lib/theme';
+
+interface HomeSnapshot {
+  today: string;
+  report: ReportSummary;
+  recentVisits: VisitSearchRow[];
+}
+
+function loadHomeSnapshot(): HomeSnapshot {
+  const today = todayIST();
+  return {
+    today,
+    report: getReport(today, today),
+    recentVisits: listRecentVisits(15),
+  };
+}
 
 export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { savedAt, ownerName } = useLocalSearchParams<{
+  const { savedAt, deletedAt, ownerName } = useLocalSearchParams<{
     savedAt?: string;
+    deletedAt?: string;
     ownerName?: string;
   }>();
 
-  const [snackbarVisible, setSnackbarVisible] = useState(false);
+  const [snapshot, setSnapshot] = useState<HomeSnapshot>(() => loadHomeSnapshot());
+  const [snackbarMessage, setSnackbarMessage] = useState<string | null>(null);
+  const [showAddAnother, setShowAddAnother] = useState(false);
+
+  const refresh = useCallback(() => {
+    setSnapshot(loadHomeSnapshot());
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      refresh();
+    }, [refresh])
+  );
 
   useEffect(() => {
     if (savedAt) {
-      setSnackbarVisible(true);
+      setSnackbarMessage(ownerName ? `Visit saved for ${ownerName}` : 'Visit saved');
+      setShowAddAnother(true);
     }
-  }, [savedAt]);
+  }, [savedAt, ownerName]);
+
+  useEffect(() => {
+    if (deletedAt) {
+      setSnackbarMessage('Visit deleted');
+      setShowAddAnother(false);
+    }
+  }, [deletedAt]);
+
+  const { report, recentVisits } = snapshot;
+  const hasPending = report.pending > 0;
 
   return (
-    <View style={[styles.container, { paddingBottom: Math.max(insets.bottom, 16) + 16 }]}>
-      <Surface style={styles.card} elevation={1}>
-        <Text variant="headlineSmall" style={styles.title}>
-          Vet Ledger
-        </Text>
-        <Text variant="bodyMedium" style={styles.subtitle}>
-          Record farm visits offline and track payments.
-        </Text>
+    <View style={styles.root}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(insets.bottom, 16) + 28 },
+        ]}
+      >
+        {/* Total Pending Card */}
+        <Surface
+          style={[
+            styles.pendingCard,
+            hasPending ? styles.pendingCardWarn : styles.pendingCardClear,
+          ]}
+          elevation={1}
+        >
+          <Text variant="labelLarge" style={styles.pendingCardLabel}>
+            Total Pending (All Owners)
+          </Text>
+          <Text
+            variant="displaySmall"
+            style={[
+              styles.pendingCardAmount,
+              hasPending ? styles.pendingText : styles.paidText,
+            ]}
+          >
+            {formatINR(report.pending)}
+          </Text>
+          <Text variant="bodySmall" style={styles.pendingCardHint}>
+            {hasPending ? 'Tap a visit below to record payment' : 'All dues settled'}
+          </Text>
+        </Surface>
 
+        {/* Today's Summary Card */}
+        <Surface style={styles.card} elevation={1}>
+          <View style={styles.todayHeader}>
+            <Text variant="titleSmall" style={styles.sectionTitleInline}>
+              Today
+            </Text>
+            <Text variant="bodySmall" style={styles.todayDate}>
+              {snapshot.today}
+            </Text>
+          </View>
+
+          <View style={styles.statsRow}>
+            <View style={styles.statBox}>
+              <Text variant="bodySmall" style={styles.statLabel}>
+                Visits
+              </Text>
+              <Text variant="titleLarge" style={styles.statValue}>
+                {report.visitCount}
+              </Text>
+            </View>
+            <View style={styles.statBox}>
+              <Text variant="bodySmall" style={styles.statLabel}>
+                Billed
+              </Text>
+              <Text variant="titleMedium" style={styles.statValue}>
+                {formatINR(report.billed)}
+              </Text>
+            </View>
+            <View style={styles.statBox}>
+              <Text variant="bodySmall" style={styles.statLabel}>
+                Collected
+              </Text>
+              <Text variant="titleMedium" style={[styles.statValue, styles.paidText]}>
+                {formatINR(report.collected)}
+              </Text>
+            </View>
+          </View>
+        </Surface>
+
+        {/* Primary CTA */}
         <Button
           mode="contained"
           onPress={() => router.push('/add-visit')}
@@ -40,58 +151,279 @@ export default function HomeScreen() {
         >
           + Add Visit
         </Button>
-      </Surface>
+
+        {/* Quick Links */}
+        <View style={styles.quickLinksRow}>
+          {[
+            { label: 'Pending', step: 'Step 6' },
+            { label: 'Reports', step: 'Step 7' },
+            { label: 'Search', step: 'Step 7' },
+          ].map((link) => (
+            <Pressable
+              key={link.label}
+              onPress={() => {
+                setShowAddAnother(false);
+                setSnackbarMessage(`${link.label} screen will be added in ${link.step}`);
+              }}
+              style={({ pressed }) => [
+                styles.quickLinkButton,
+                pressed && styles.quickLinkPressed,
+              ]}
+            >
+              <Text style={styles.quickLinkText}>{link.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+
+        {/* Recent Visits */}
+        <Surface style={styles.card} elevation={1}>
+          <Text variant="titleSmall" style={styles.sectionTitle}>
+            Recent Visits
+          </Text>
+
+          {recentVisits.length === 0 ? (
+            <Text variant="bodyMedium" style={styles.emptyText}>
+              No visits recorded yet. Tap + Add Visit to record your first visit.
+            </Text>
+          ) : (
+            <View>
+              {recentVisits.map((visit, index) => {
+                const isVisitPaid = visit.pending === 0;
+                return (
+                  <View key={visit.visitId}>
+                    {index > 0 ? <Divider /> : null}
+                    <Pressable
+                      onPress={() =>
+                        router.push({
+                          pathname: '/visit/[id]',
+                          params: { id: visit.visitId },
+                        })
+                      }
+                      style={({ pressed }) => [
+                        styles.visitRow,
+                        pressed && styles.visitRowPressed,
+                      ]}
+                    >
+                      <View style={styles.visitInfo}>
+                        <Text variant="titleSmall" style={styles.visitOwner}>
+                          {visit.ownerName}
+                        </Text>
+                        <Text variant="bodySmall" style={styles.visitMeta}>
+                          {visit.visitDate} • {visit.disease}
+                          {visit.location || visit.ownerVillage
+                            ? ` • ${visit.location ?? visit.ownerVillage}`
+                            : ''}
+                        </Text>
+                      </View>
+                      <View style={styles.visitAmounts}>
+                        <Text variant="titleSmall" style={styles.visitTotal}>
+                          {formatINR(visit.totalFee)}
+                        </Text>
+                        <Text
+                          variant="bodySmall"
+                          style={[
+                            styles.visitStatus,
+                            isVisitPaid ? styles.paidText : styles.pendingText,
+                          ]}
+                        >
+                          {isVisitPaid ? 'Paid' : `Due ${formatINR(visit.pending)}`}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+        </Surface>
+      </ScrollView>
 
       <Snackbar
-        visible={snackbarVisible}
-        onDismiss={() => setSnackbarVisible(false)}
-        duration={6000}
+        visible={snackbarMessage !== null}
+        onDismiss={() => setSnackbarMessage(null)}
+        duration={5000}
         wrapperStyle={{ bottom: Math.max(insets.bottom, 12) }}
-        action={{
-          label: 'Add another',
-          onPress: () => {
-            setSnackbarVisible(false);
-            router.push('/add-visit');
-          },
-        }}
+        action={
+          showAddAnother
+            ? {
+                label: 'Add another',
+                onPress: () => {
+                  setSnackbarMessage(null);
+                  router.push('/add-visit');
+                },
+              }
+            : undefined
+        }
       >
-        {ownerName ? `Visit saved for ${ownerName}` : 'Visit saved'}
+        {snackbarMessage ?? ''}
       </Snackbar>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
-    justifyContent: 'center',
-    padding: 20,
     backgroundColor: COLORS.background,
+  },
+  scroll: {
+    flex: 1,
+  },
+  content: {
+    padding: 16,
+  },
+  pendingCard: {
+    borderRadius: 14,
+    padding: 20,
+    marginBottom: 14,
+    borderWidth: 1.5,
+  },
+  pendingCardWarn: {
+    backgroundColor: COLORS.warningBg,
+    borderColor: COLORS.warningBorder,
+  },
+  pendingCardClear: {
+    backgroundColor: COLORS.successBg,
+    borderColor: COLORS.successBorder,
+  },
+  pendingCardLabel: {
+    color: COLORS.text,
+    fontWeight: '700',
+  },
+  pendingCardAmount: {
+    fontWeight: '700',
+    marginTop: 6,
+    marginBottom: 4,
+  },
+  pendingCardHint: {
+    color: COLORS.textMuted,
+  },
+  pendingText: {
+    color: COLORS.warningText,
+  },
+  paidText: {
+    color: COLORS.successText,
   },
   card: {
     backgroundColor: COLORS.surface,
     borderRadius: 14,
-    padding: 24,
+    padding: 16,
+    marginBottom: 14,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  title: {
-    fontWeight: '700',
-    color: COLORS.text,
-    marginBottom: 6,
+  todayHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
   },
-  subtitle: {
+  sectionTitle: {
+    color: COLORS.text,
+    fontWeight: '700',
+    fontSize: 15,
+    marginBottom: 10,
+  },
+  sectionTitleInline: {
+    color: COLORS.text,
+    fontWeight: '700',
+    fontSize: 15,
+  },
+  todayDate: {
     color: COLORS.textMuted,
-    marginBottom: 20,
+    fontWeight: '600',
+  },
+  statsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  statBox: {
+    flex: 1,
+    backgroundColor: COLORS.surfaceMuted,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 10,
+  },
+  statLabel: {
+    color: COLORS.textMuted,
+    marginBottom: 4,
+  },
+  statValue: {
+    color: COLORS.text,
+    fontWeight: '700',
   },
   primaryButton: {
-    borderRadius: 10,
+    borderRadius: 12,
+    marginBottom: 14,
   },
   primaryButtonContent: {
-    minHeight: 52,
+    minHeight: 54,
   },
   primaryButtonLabel: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: '700',
+  },
+  quickLinksRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 14,
+  },
+  quickLinkButton: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  quickLinkPressed: {
+    backgroundColor: COLORS.primaryLight,
+    borderColor: COLORS.primary,
+  },
+  quickLinkText: {
+    color: COLORS.text,
+    fontWeight: '700',
+    fontSize: 14,
+  },
+  emptyText: {
+    color: COLORS.textMuted,
+    paddingVertical: 8,
+  },
+  visitRow: {
+    minHeight: 60,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  visitRowPressed: {
+    backgroundColor: COLORS.surfaceMuted,
+  },
+  visitInfo: {
+    flex: 1,
+  },
+  visitOwner: {
+    color: COLORS.text,
+    fontWeight: '700',
+  },
+  visitMeta: {
+    color: COLORS.textMuted,
+    marginTop: 3,
+  },
+  visitAmounts: {
+    alignItems: 'flex-end',
+  },
+  visitTotal: {
+    color: COLORS.text,
+    fontWeight: '700',
+  },
+  visitStatus: {
+    fontWeight: '700',
+    marginTop: 2,
   },
 });

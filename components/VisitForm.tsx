@@ -10,15 +10,20 @@ import {
 } from 'react-native';
 import { Button, Divider, HelperText, Surface, Text, TextInput } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { createVisit, searchOwners, type CreateVisitResult } from '../db/queries';
+import {
+  createVisit,
+  searchOwners,
+  updateVisit,
+  type CreateVisitResult,
+} from '../db/queries';
 import type { Owner } from '../db/schema';
 import { offsetISTDateString, todayIST } from '../lib/dates';
 import { formatINR } from '../lib/money';
 import { COLORS } from '../lib/theme';
 import {
   computeRemainingPaise,
+  createVisitFormSchema,
   tryParseRupeesToPaise,
-  visitFormSchema,
   type VisitFormValues,
 } from '../lib/visitSchema';
 import { zodResolver } from '../lib/zodResolver';
@@ -26,10 +31,21 @@ import { zodResolver } from '../lib/zodResolver';
 const ANIMAL_SUGGESTIONS = ['Cow', 'Buffalo', 'Goat'] as const;
 
 export interface VisitFormProps {
+  mode?: 'create' | 'edit';
+  visitId?: string;
+  initialValues?: Partial<VisitFormValues>;
+  alreadyPaidPaise?: number;
   onSaved: (result: CreateVisitResult, ownerName: string) => void;
 }
 
-export function VisitForm({ onSaved }: VisitFormProps) {
+export function VisitForm({
+  mode = 'create',
+  visitId,
+  initialValues,
+  alreadyPaidPaise = 0,
+  onSaved,
+}: VisitFormProps) {
+  const isEdit = mode === 'edit';
   const insets = useSafeAreaInsets();
   const [ownerFocused, setOwnerFocused] = useState(false);
   const [selectedOwnerId, setSelectedOwnerId] = useState<string | null>(null);
@@ -38,6 +54,11 @@ export function VisitForm({ onSaved }: VisitFormProps) {
   const today = todayIST();
   const yesterday = offsetISTDateString(-1);
 
+  const formSchema = useMemo(
+    () => createVisitFormSchema(isEdit ? alreadyPaidPaise : 0),
+    [isEdit, alreadyPaidPaise]
+  );
+
   const {
     control,
     handleSubmit,
@@ -45,18 +66,18 @@ export function VisitForm({ onSaved }: VisitFormProps) {
     watch,
     formState: { errors, isSubmitting },
   } = useForm<VisitFormValues>({
-    resolver: zodResolver(visitFormSchema),
+    resolver: zodResolver(formSchema),
     defaultValues: {
-      visitDate: today,
-      ownerName: '',
-      mobile: '',
-      village: '',
-      animalType: '',
-      animalCount: '1',
-      disease: '',
-      treatment: '',
-      totalFee: '',
-      received: '',
+      visitDate: initialValues?.visitDate ?? today,
+      ownerName: initialValues?.ownerName ?? '',
+      mobile: initialValues?.mobile ?? '',
+      village: initialValues?.village ?? '',
+      animalType: initialValues?.animalType ?? '',
+      animalCount: initialValues?.animalCount ?? '1',
+      disease: initialValues?.disease ?? '',
+      treatment: initialValues?.treatment ?? '',
+      totalFee: initialValues?.totalFee ?? '',
+      received: initialValues?.received ?? '',
     },
     mode: 'onBlur',
   });
@@ -75,10 +96,13 @@ export function VisitForm({ onSaved }: VisitFormProps) {
     return searchOwners(ownerQuery, 6);
   }, [ownerFocused, ownerQuery]);
 
-  const remainingPaise = useMemo(
-    () => computeRemainingPaise(totalFeeRaw, receivedRaw),
-    [totalFeeRaw, receivedRaw]
-  );
+  const remainingPaise = useMemo(() => {
+    if (isEdit) {
+      const totalPaise = tryParseRupeesToPaise(totalFeeRaw, null);
+      return totalPaise === null ? null : totalPaise - alreadyPaidPaise;
+    }
+    return computeRemainingPaise(totalFeeRaw, receivedRaw);
+  }, [isEdit, alreadyPaidPaise, totalFeeRaw, receivedRaw]);
 
   const handleSelectOwner = (owner: Owner) => {
     setSelectedOwnerId(owner.id);
@@ -115,12 +139,34 @@ export function VisitForm({ onSaved }: VisitFormProps) {
     const totalFee = tryParseRupeesToPaise(values.totalFee, null);
     const received = tryParseRupeesToPaise(values.received, 0);
 
-    if (totalFee === null || received === null) {
+    if (totalFee === null || (!isEdit && received === null)) {
       setSubmitError('Please check fee amounts.');
       return;
     }
 
     try {
+      if (isEdit) {
+        if (!visitId) {
+          setSubmitError('Missing visit ID.');
+          return;
+        }
+        updateVisit({
+          visitId,
+          ownerName: values.ownerName,
+          mobile: values.mobile,
+          village: values.village || null,
+          visitDate: values.visitDate,
+          location: values.village || null,
+          animalType: values.animalType || null,
+          animalCount: Number(values.animalCount),
+          disease: values.disease,
+          treatment: values.treatment || null,
+          totalFee,
+        });
+        onSaved({ visitId, ownerId: '', paymentId: null }, values.ownerName.trim());
+        return;
+      }
+
       const result = createVisit({
         ownerName: values.ownerName,
         mobile: values.mobile,
@@ -132,7 +178,7 @@ export function VisitForm({ onSaved }: VisitFormProps) {
         disease: values.disease,
         treatment: values.treatment || null,
         totalFee,
-        received,
+        received: received ?? 0,
       });
       onSaved(result, values.ownerName.trim());
     } catch (err) {
@@ -521,53 +567,69 @@ export function VisitForm({ onSaved }: VisitFormProps) {
             )}
           />
 
-          <Controller
-            control={control}
-            name="received"
-            render={({ field: { onChange, onBlur, value } }) => (
-              <View style={styles.fieldBlock}>
-                <View style={styles.receivedRow}>
-                  <View style={styles.receivedInputWrap}>
-                    <TextInput
-                      label="Received now (Rs)"
-                      value={value}
-                      onChangeText={onChange}
-                      onBlur={onBlur}
-                      mode="outlined"
-                      keyboardType="decimal-pad"
-                      placeholder="0"
-                      outlineStyle={styles.inputOutline}
-                      error={!!errors.received}
-                    />
-                  </View>
+          {isEdit ? (
+            <View style={styles.editPaidRow}>
+              <View>
+                <Text variant="labelLarge" style={styles.editPaidLabel}>
+                  Already received
+                </Text>
+                <Text variant="bodySmall" style={styles.remainingSub}>
+                  Edit payments from the Visit Detail screen
+                </Text>
+              </View>
+              <Text variant="titleMedium" style={styles.editPaidValue}>
+                {formatINR(alreadyPaidPaise)}
+              </Text>
+            </View>
+          ) : (
+            <Controller
+              control={control}
+              name="received"
+              render={({ field: { onChange, onBlur, value } }) => (
+                <View style={styles.fieldBlock}>
+                  <View style={styles.receivedRow}>
+                    <View style={styles.receivedInputWrap}>
+                      <TextInput
+                        label="Received now (Rs)"
+                        value={value}
+                        onChangeText={onChange}
+                        onBlur={onBlur}
+                        mode="outlined"
+                        keyboardType="decimal-pad"
+                        placeholder="0"
+                        outlineStyle={styles.inputOutline}
+                        error={!!errors.received}
+                      />
+                    </View>
 
-                  <Pressable
-                    onPress={handleFillFullPaid}
-                    disabled={!canFillFullPaid}
-                    style={({ pressed }) => [
-                      styles.fullPaidButton,
-                      !canFillFullPaid && styles.fullPaidButtonDisabled,
-                      pressed && canFillFullPaid && styles.pillButtonPressed,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.fullPaidText,
-                        !canFillFullPaid && styles.fullPaidTextDisabled,
+                    <Pressable
+                      onPress={handleFillFullPaid}
+                      disabled={!canFillFullPaid}
+                      style={({ pressed }) => [
+                        styles.fullPaidButton,
+                        !canFillFullPaid && styles.fullPaidButtonDisabled,
+                        pressed && canFillFullPaid && styles.pillButtonPressed,
                       ]}
                     >
-                      Full paid
-                    </Text>
-                  </Pressable>
+                      <Text
+                        style={[
+                          styles.fullPaidText,
+                          !canFillFullPaid && styles.fullPaidTextDisabled,
+                        ]}
+                      >
+                        Full paid
+                      </Text>
+                    </Pressable>
+                  </View>
+                  {errors.received ? (
+                    <HelperText type="error" style={styles.helperText}>
+                      {errors.received.message}
+                    </HelperText>
+                  ) : null}
                 </View>
-                {errors.received ? (
-                  <HelperText type="error" style={styles.helperText}>
-                    {errors.received.message}
-                  </HelperText>
-                ) : null}
-              </View>
-            )}
-          />
+              )}
+            />
+          )}
 
           <View
             style={[
@@ -587,7 +649,9 @@ export function VisitForm({ onSaved }: VisitFormProps) {
               </Text>
               <Text variant="bodySmall" style={styles.remainingSub}>
                 {isExceedingFee
-                  ? 'Exceeds total fee'
+                  ? isEdit
+                    ? 'Below already received'
+                    : 'Exceeds total fee'
                   : isPaidInFull
                     ? 'Paid in full'
                     : remainingPaise !== null
@@ -630,7 +694,7 @@ export function VisitForm({ onSaved }: VisitFormProps) {
           labelStyle={styles.saveButtonLabel}
           style={styles.saveButton}
         >
-          Save Visit
+          {isEdit ? 'Save Changes' : 'Save Visit'}
         </Button>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -816,6 +880,25 @@ const styles = StyleSheet.create({
   },
   fullPaidTextDisabled: {
     color: '#94A3B8',
+  },
+  editPaidRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.surfaceMuted,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 14,
+    marginBottom: 12,
+  },
+  editPaidLabel: {
+    color: COLORS.text,
+    fontWeight: '700',
+  },
+  editPaidValue: {
+    color: COLORS.successText,
+    fontWeight: '700',
   },
   remainingCard: {
     marginTop: 4,

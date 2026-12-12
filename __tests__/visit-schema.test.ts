@@ -1,6 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 import {
   computeRemainingPaise,
+  createVisitFormSchema,
   tryParseRupeesToPaise,
   visitFormSchema,
   type VisitFormValues,
@@ -83,5 +84,17 @@ describe('lib/visitSchema', () => {
       shouldUseNativeValidation: false,
     });
     expect(invalid.errors.received?.message).toBe('Received amount cannot exceed total fee');
+  });
+
+  test('createVisitFormSchema enforces minimum totalFee equal to already paid in edit mode', () => {
+    const editSchema = createVisitFormSchema(50000); // Rs 500 already received
+    expect(editSchema.safeParse(makeValidValues({ totalFee: '500', received: '0' })).success).toBe(
+      true
+    );
+    const tooLow = editSchema.safeParse(makeValidValues({ totalFee: '450', received: '0' }));
+    expect(tooLow.success).toBe(false);
+    if (!tooLow.success) {
+      expect(tooLow.error.issues[0]?.path).toEqual(['totalFee']);
+    }
   });
 });

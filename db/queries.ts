@@ -1,3 +1,4 @@
+import type { SQL } from 'drizzle-orm';
 import { and, asc, desc, eq, gte, lte, or, sql } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { isValidDateString, nowEpochMs, todayIST } from '../lib/dates';
@@ -65,6 +66,39 @@ export interface CreateVisitResult {
   paymentId: string | null;
 }
 
+type DbTx = Parameters<Parameters<AppDatabase['transaction']>[0]>[0];
+
+function findOrCreateActiveOwner(
+  tx: DbTx,
+  params: { ownerName: string; mobile: string; village: string | null; now: number }
+): string {
+  const existingOwner = tx
+    .select()
+    .from(owners)
+    .where(and(eq(owners.mobile, params.mobile), eq(owners.deleted, 0)))
+    .get();
+
+  if (existingOwner) {
+    return existingOwner.id;
+  }
+
+  const ownerId = generateUUID();
+  tx.insert(owners)
+    .values({
+      id: ownerId,
+      name: params.ownerName,
+      mobile: params.mobile,
+      village: params.village,
+      created_at: params.now,
+      updated_at: params.now,
+      deleted: 0,
+      synced_at: null,
+    })
+    .run();
+
+  return ownerId;
+}
+
 /**
  * In a single transaction:
  * 1. Finds an active (non-deleted) owner by normalized mobile, or creates one.
@@ -109,31 +143,12 @@ export function createVisit(
 
   return database.transaction((tx) => {
     const now = nowEpochMs();
-
-    const existingOwner = tx
-      .select()
-      .from(owners)
-      .where(and(eq(owners.mobile, normalizedMobile), eq(owners.deleted, 0)))
-      .get();
-
-    let ownerId: string;
-    if (existingOwner) {
-      ownerId = existingOwner.id;
-    } else {
-      ownerId = generateUUID();
-      tx.insert(owners)
-        .values({
-          id: ownerId,
-          name: ownerName,
-          mobile: normalizedMobile,
-          village,
-          created_at: now,
-          updated_at: now,
-          deleted: 0,
-          synced_at: null,
-        })
-        .run();
-    }
+    const ownerId = findOrCreateActiveOwner(tx, {
+      ownerName,
+      mobile: normalizedMobile,
+      village,
+      now,
+    });
 
     const visitId = generateUUID();
     tx.insert(visits)
@@ -510,20 +525,11 @@ export function searchOwners(
     .all();
 }
 
-/**
- * Searches non-deleted visits across owner name, mobile, village, visit location, and disease.
- * Returns an empty array when the search text is blank.
- */
-export function searchVisits(
-  text: string,
-  database: AppDatabase = getDefaultDb()
+function queryVisitSummaries(
+  database: AppDatabase,
+  extraWhere?: SQL,
+  limit?: number
 ): VisitSearchRow[] {
-  const trimmed = text.trim();
-  if (!trimmed) {
-    return [];
-  }
-
-  const pattern = `%${escapeLikePattern(trimmed)}%`;
   const visitPaid = database.$with('visit_paid').as(
     database
       .select({
@@ -536,8 +542,11 @@ export function searchVisits(
   );
 
   const paidExpr = sql<number>`COALESCE(${visitPaid.paid}, 0)`;
+  const whereClause = extraWhere
+    ? and(eq(visits.deleted, 0), eq(owners.deleted, 0), extraWhere)
+    : and(eq(visits.deleted, 0), eq(owners.deleted, 0));
 
-  const rows = database
+  const baseQuery = database
     .with(visitPaid)
     .select({
       visitId: visits.id,
@@ -557,21 +566,10 @@ export function searchVisits(
     .from(visits)
     .innerJoin(owners, eq(visits.owner_id, owners.id))
     .leftJoin(visitPaid, eq(visitPaid.visit_id, visits.id))
-    .where(
-      and(
-        eq(visits.deleted, 0),
-        eq(owners.deleted, 0),
-        or(
-          sql`${owners.name} LIKE ${pattern} ESCAPE '!'`,
-          sql`${owners.mobile} LIKE ${pattern} ESCAPE '!'`,
-          sql`COALESCE(${owners.village}, '') LIKE ${pattern} ESCAPE '!'`,
-          sql`COALESCE(${visits.location}, '') LIKE ${pattern} ESCAPE '!'`,
-          sql`${visits.disease} LIKE ${pattern} ESCAPE '!'`
-        )
-      )
-    )
-    .orderBy(desc(visits.visit_date), desc(visits.created_at))
-    .all();
+    .where(whereClause)
+    .orderBy(desc(visits.visit_date), desc(visits.created_at));
+
+  const rows = limit !== undefined ? baseQuery.limit(limit).all() : baseQuery.all();
 
   return rows.map((row) => {
     const paid = Number(row.paid);
@@ -580,6 +578,132 @@ export function searchVisits(
       paid,
       pending: row.totalFee - paid,
     };
+  });
+}
+
+/**
+ * Lists recent non-deleted visits ordered newest first, with computed paid/pending totals.
+ */
+export function listRecentVisits(
+  limit = 15,
+  database: AppDatabase = getDefaultDb()
+): VisitSearchRow[] {
+  return queryVisitSummaries(database, undefined, limit);
+}
+
+/**
+ * Searches non-deleted visits across owner name, mobile, village, visit location, and disease.
+ * Returns an empty array when the search text is blank.
+ */
+export function searchVisits(
+  text: string,
+  database: AppDatabase = getDefaultDb()
+): VisitSearchRow[] {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return [];
+  }
+
+  const pattern = `%${escapeLikePattern(trimmed)}%`;
+  const searchFilter = or(
+    sql`${owners.name} LIKE ${pattern} ESCAPE '!'`,
+    sql`${owners.mobile} LIKE ${pattern} ESCAPE '!'`,
+    sql`COALESCE(${owners.village}, '') LIKE ${pattern} ESCAPE '!'`,
+    sql`COALESCE(${visits.location}, '') LIKE ${pattern} ESCAPE '!'`,
+    sql`${visits.disease} LIKE ${pattern} ESCAPE '!'`
+  );
+
+  return queryVisitSummaries(database, searchFilter);
+}
+
+export interface UpdateVisitInput {
+  visitId: string;
+  ownerName: string;
+  mobile: string;
+  village?: string | null;
+  visitDate: string;
+  location?: string | null;
+  animalType?: string | null;
+  animalCount: number;
+  disease: string;
+  treatment?: string | null;
+  totalFee: number;
+}
+
+/**
+ * Updates an existing non-deleted visit in one transaction and updates updated_at.
+ * Rejects reducing totalFee below already-received active payments.
+ */
+export function updateVisit(
+  input: UpdateVisitInput,
+  database: AppDatabase = getDefaultDb()
+): void {
+  const ownerName = input.ownerName.trim();
+  if (!ownerName) {
+    throw new Error('Owner name is required');
+  }
+  const disease = input.disease.trim();
+  if (!disease) {
+    throw new Error('Disease is required');
+  }
+  const normalizedMobile = normalizeMobile(input.mobile);
+  if (!isValidDateString(input.visitDate)) {
+    throw new Error(`Invalid visit date: "${input.visitDate}"`);
+  }
+  assertPositiveInteger(input.animalCount, 'Animal count');
+  assertNonNegativeInteger(input.totalFee, 'Total fee');
+
+  const village = input.village?.trim() || null;
+  const location = input.location?.trim() || null;
+  const animalType = input.animalType?.trim() || null;
+  const treatment = input.treatment?.trim() || null;
+
+  database.transaction((tx) => {
+    const existing = tx
+      .select()
+      .from(visits)
+      .where(and(eq(visits.id, input.visitId), eq(visits.deleted, 0)))
+      .get();
+
+    if (!existing) {
+      throw new Error('Visit not found');
+    }
+
+    const paidRow = tx
+      .select({
+        paid: sql<number>`COALESCE(SUM(${payments.amount}), 0)`,
+      })
+      .from(payments)
+      .where(and(eq(payments.visit_id, input.visitId), eq(payments.deleted, 0)))
+      .get();
+
+    const alreadyPaid = Number(paidRow?.paid ?? 0);
+    if (input.totalFee < alreadyPaid) {
+      throw new Error('Total fee cannot be less than already received amount');
+    }
+
+    const now = nowEpochMs();
+    const ownerId = findOrCreateActiveOwner(tx, {
+      ownerName,
+      mobile: normalizedMobile,
+      village,
+      now,
+    });
+
+    tx.update(visits)
+      .set({
+        owner_id: ownerId,
+        visit_date: input.visitDate,
+        location,
+        animal_type: animalType,
+        animal_count: input.animalCount,
+        disease,
+        treatment,
+        total_fee: input.totalFee,
+        updated_at: now,
+      })
+      .where(and(eq(visits.id, input.visitId), eq(visits.deleted, 0)))
+      .run();
   });
 }
 

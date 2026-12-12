@@ -9,11 +9,13 @@ import {
   getReport,
   getVisitWithTotals,
   listPendingByOwner,
+  listRecentVisits,
   normalizeMobile,
   searchVisits,
   searchOwners,
   softDeletePayment,
   softDeleteVisit,
+  updateVisit,
   type AppDatabase,
 } from '../db/queries';
 import * as schema from '../db/schema';
@@ -445,5 +447,84 @@ describe('db/queries', () => {
 
     expect(searchOwners('babu', 6, db)).toHaveLength(0);
     expect(searchOwners('', 6, db)).toHaveLength(1);
+  });
+
+  test('updateVisit recalculates pending, enforces totalFee >= paid, and listRecentVisits orders newest first', () => {
+    const v1 = createVisit(
+      {
+        ownerName: 'Dada Shinde',
+        mobile: '9822112233',
+        village: 'Phaltan',
+        visitDate: '2026-12-08',
+        disease: 'Fever',
+        totalFee: rupeesToPaise(1000),
+        received: rupeesToPaise(400),
+      },
+      db
+    );
+    const v2 = createVisit(
+      {
+        ownerName: 'Raju Mane',
+        mobile: '9822445566',
+        village: 'Baramati',
+        visitDate: '2026-12-12',
+        disease: 'Checkup',
+        totalFee: rupeesToPaise(600),
+      },
+      db
+    );
+
+    const recent = listRecentVisits(10, db);
+    expect(recent.map((r) => r.visitId)).toEqual([v2.visitId, v1.visitId]);
+
+    // Cannot reduce totalFee below already received (400)
+    expect(() =>
+      updateVisit(
+        {
+          visitId: v1.visitId,
+          ownerName: 'Dada Shinde',
+          mobile: '9822112233',
+          village: 'Phaltan',
+          visitDate: '2026-12-08',
+          animalCount: 1,
+          disease: 'Fever',
+          totalFee: rupeesToPaise(350),
+        },
+        db
+      )
+    ).toThrow('Total fee cannot be less than already received amount');
+
+    // Increase totalFee from 1000 to 1500 -> pending updates from 600 to 1100 everywhere
+    updateVisit(
+      {
+        visitId: v1.visitId,
+        ownerName: 'Dada Shinde',
+        mobile: '9822112233',
+        village: 'Phaltan',
+        visitDate: '2026-12-08',
+        location: 'West Shed',
+        animalType: 'Cow',
+        animalCount: 2,
+        disease: 'Mastitis',
+        treatment: 'Updated meds',
+        totalFee: rupeesToPaise(1500),
+      },
+      db
+    );
+
+    const updatedDetails = getVisitWithTotals(v1.visitId, db);
+    expect(updatedDetails?.total).toBe(rupeesToPaise(1500));
+    expect(updatedDetails?.paid).toBe(rupeesToPaise(400));
+    expect(updatedDetails?.pending).toBe(rupeesToPaise(1100));
+    expect(updatedDetails?.visit.location).toBe('West Shed');
+
+    const pendingOwners = listPendingByOwner(db);
+    expect(pendingOwners.find((o) => o.ownerId === v1.ownerId)?.totalPending).toBe(
+      rupeesToPaise(1100)
+    );
+
+    const report = getReport('2026-12-08', '2026-12-12', db);
+    expect(report.billed).toBe(rupeesToPaise(2100));
+    expect(report.pending).toBe(rupeesToPaise(1700));
   });
 });

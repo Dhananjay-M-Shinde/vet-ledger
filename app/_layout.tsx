@@ -47,6 +47,8 @@ export default function RootLayout() {
         >
           <Stack.Screen name="index" options={{ title: 'Vet Ledger' }} />
           <Stack.Screen name="add-visit" options={{ title: 'Add Visit' }} />
+          <Stack.Screen name="visit/[id]" options={{ title: 'Visit Detail' }} />
+          <Stack.Screen name="visit/edit/[id]" options={{ title: 'Edit Visit' }} />
         </Stack>
       </PaperProvider>
     </SafeAreaProvider>

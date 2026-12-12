@@ -11,6 +11,7 @@ import {
   listPendingByOwner,
   normalizeMobile,
   searchVisits,
+  searchOwners,
   softDeletePayment,
   softDeleteVisit,
   type AppDatabase,
@@ -406,5 +407,43 @@ describe('db/queries', () => {
     expect(afterDeleteReport.billed).toBe(rupeesToPaise(1000));
     expect(afterDeleteReport.collected).toBe(rupeesToPaise(300));
     expect(afterDeleteReport.pending).toBe(rupeesToPaise(700));
+  });
+
+  test('searchOwners finds active owners by name or mobile and excludes soft-deleted', () => {
+    const o1 = createVisit(
+      {
+        ownerName: 'Baburao Deshmukh',
+        mobile: '9811122233',
+        village: 'Satara',
+        visitDate: '2026-12-10',
+        disease: 'Checkup',
+        totalFee: rupeesToPaise(500),
+      },
+      db
+    );
+    createVisit(
+      {
+        ownerName: 'Nitin Kulkarni',
+        mobile: '9844455566',
+        village: 'Karad',
+        visitDate: '2026-12-11',
+        disease: 'Fever',
+        totalFee: rupeesToPaise(600),
+      },
+      db
+    );
+
+    expect(searchOwners('babu', 6, db)).toHaveLength(1);
+    expect(searchOwners('98444', 6, db)[0]?.name).toBe('Nitin Kulkarni');
+    expect(searchOwners('+91 98111', 6, db)[0]?.name).toBe('Baburao Deshmukh');
+    expect(searchOwners('', 6, db)).toHaveLength(2);
+
+    db.update(owners)
+      .set({ deleted: 1, updated_at: Date.now() })
+      .where(eq(owners.id, o1.ownerId))
+      .run();
+
+    expect(searchOwners('babu', 6, db)).toHaveLength(0);
+    expect(searchOwners('', 6, db)).toHaveLength(1);
   });
 });

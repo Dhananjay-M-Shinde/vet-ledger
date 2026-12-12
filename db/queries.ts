@@ -470,6 +470,47 @@ function escapeLikePattern(value: string): string {
 }
 
 /**
+ * Searches active (non-deleted) owners by name or mobile digits for autocomplete.
+ * If query is blank, returns up to `limit` most recently updated active owners.
+ */
+export function searchOwners(
+  query: string,
+  limit = 8,
+  database: AppDatabase = getDefaultDb()
+): Owner[] {
+  const trimmed = query.trim();
+  if (!trimmed) {
+    return database
+      .select()
+      .from(owners)
+      .where(eq(owners.deleted, 0))
+      .orderBy(desc(owners.updated_at), asc(owners.name))
+      .limit(limit)
+      .all();
+  }
+
+  const namePattern = `%${escapeLikePattern(trimmed)}%`;
+  const mobileDigits = trimmed.replace(/[\s\-()]/g, '').replace(/^\+91/, '');
+  const mobilePattern = mobileDigits ? `%${escapeLikePattern(mobileDigits)}%` : namePattern;
+
+  return database
+    .select()
+    .from(owners)
+    .where(
+      and(
+        eq(owners.deleted, 0),
+        or(
+          sql`${owners.name} LIKE ${namePattern} ESCAPE '!'`,
+          sql`${owners.mobile} LIKE ${mobilePattern} ESCAPE '!'`
+        )
+      )
+    )
+    .orderBy(desc(owners.updated_at), asc(owners.name))
+    .limit(limit)
+    .all();
+}
+
+/**
  * Searches non-deleted visits across owner name, mobile, village, visit location, and disease.
  * Returns an empty array when the search text is blank.
  */

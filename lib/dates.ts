@@ -23,6 +23,14 @@ export function todayIST(): string {
 }
 
 /**
+ * Returns an IST YYYY-MM-DD date string shifted by `daysOffset` days from `baseMs`.
+ */
+export function offsetISTDateString(daysOffset: number, baseMs: number = Date.now()): string {
+  const dayMs = 24 * 60 * 60 * 1000;
+  return toISTDateString(baseMs + daysOffset * dayMs);
+}
+
+/**
  * Returns current time as epoch milliseconds.
  */
 export function nowEpochMs(): number {

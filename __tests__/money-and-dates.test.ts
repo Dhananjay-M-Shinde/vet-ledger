@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { isValidDateString, toISTDateString, todayIST } from '../lib/dates';
+import { isValidDateString, offsetISTDateString, toISTDateString, todayIST } from '../lib/dates';
 import { formatINR, paiseToRupees, rupeesToPaise } from '../lib/money';
 
 describe('lib/money', () => {
@@ -57,6 +57,12 @@ describe('lib/dates', () => {
 
   test('todayIST returns YYYY-MM-DD format', () => {
     expect(todayIST()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  test('offsetISTDateString shifts IST date by whole days', () => {
+    const base = Date.UTC(2026, 11, 12, 10, 0, 0); // 15:30 IST on 2026-12-12
+    expect(offsetISTDateString(0, base)).toBe('2026-12-12');
+    expect(offsetISTDateString(-1, base)).toBe('2026-12-11');
   });
 
   test('isValidDateString validates real calendar dates', () => {

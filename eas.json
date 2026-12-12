@@ -9,19 +9,28 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+          "EAS_GRADLE_CACHE": "1"
+        }
+      },
+      "preview": {
+        "distribution": "internal",
+        "android": {
+          "buildType": "apk"
+        },
+      "env": {
+            "EAS_GRADLE_CACHE": "1"
+          }
+        },
+        "production": {
+          "autoIncrement": true,
+      "env": {
+              "EAS_GRADLE_CACHE": "1"
+            }
+          }
+        },
+        "submit": {
+          "production": {}
+        }
       }
-    },
-    "preview": {
-      "distribution": "internal",
-      "android": {
-        "buildType": "apk"
-      }
-    },
-    "production": {
-      "autoIncrement": true
-    }
-  },
-  "submit": {
-    "production": {}
-  }
-}

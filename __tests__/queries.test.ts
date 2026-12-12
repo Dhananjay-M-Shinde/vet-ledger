@@ -1,0 +1,410 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
+import { eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/sql-js';
+import initSqlJs, { type Database as SqlJsNativeDatabase } from 'sql.js';
+import migrations from '../db/migrations/migrations';
+import {
+  addPayment,
+  createVisit,
+  getReport,
+  getVisitWithTotals,
+  listPendingByOwner,
+  normalizeMobile,
+  searchVisits,
+  softDeletePayment,
+  softDeleteVisit,
+  type AppDatabase,
+} from '../db/queries';
+import * as schema from '../db/schema';
+import { owners, payments, visits } from '../db/schema';
+import { rupeesToPaise } from '../lib/money';
+
+jest.mock('expo-crypto', () => ({
+  randomUUID: () => globalThis.crypto.randomUUID(),
+}));
+
+const UUID_V4_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+let sqlModule: Awaited<ReturnType<typeof initSqlJs>>;
+let sqlite: SqlJsNativeDatabase;
+let db: AppDatabase;
+
+beforeAll(async () => {
+  sqlModule = await initSqlJs();
+});
+
+beforeEach(() => {
+  sqlite = new sqlModule.Database();
+  sqlite.run('PRAGMA foreign_keys = ON;');
+  for (const entry of migrations.journal.entries) {
+    const key = `m${entry.idx.toString().padStart(4, '0')}` as keyof typeof migrations.migrations;
+    const sqlText = migrations.migrations[key];
+    for (const statement of sqlText.split('--> statement-breakpoint')) {
+      const trimmed = statement.trim();
+      if (trimmed) {
+        sqlite.run(trimmed);
+      }
+    }
+  }
+  db = drizzle(sqlite, { schema });
+});
+
+afterEach(() => {
+  sqlite.close();
+});
+
+describe('db/queries', () => {
+  test('normalizeMobile strips +91, 91, 0, spaces, and validates 10 digits', () => {
+    expect(normalizeMobile('+91 98765 43210')).toBe('9876543210');
+    expect(normalizeMobile('91-98765-43210')).toBe('9876543210');
+    expect(normalizeMobile('09876543210')).toBe('9876543210');
+    expect(normalizeMobile('9876543210')).toBe('9876543210');
+    expect(() => normalizeMobile('12345')).toThrow();
+  });
+
+  test('createVisit inserts owner, visit, and initial payment atomically with UUIDs and updated_at', () => {
+    const result = createVisit(
+      {
+        ownerName: 'Ramesh Patil',
+        mobile: '+91 98765 43210',
+        village: 'Baramati',
+        visitDate: '2026-12-10',
+        animalType: 'Cow',
+        animalCount: 2,
+        disease: 'Mastitis',
+        treatment: 'Antibiotic course',
+        totalFee: rupeesToPaise(1500),
+        received: rupeesToPaise(500),
+      },
+      db
+    );
+
+    expect(result.ownerId).toMatch(UUID_V4_REGEX);
+    expect(result.visitId).toMatch(UUID_V4_REGEX);
+    expect(result.paymentId).toMatch(UUID_V4_REGEX);
+
+    const details = getVisitWithTotals(result.visitId, db);
+    expect(details).not.toBeNull();
+    expect(details?.total).toBe(150000);
+    expect(details?.paid).toBe(50000);
+    expect(details?.pending).toBe(100000);
+    expect(details?.owner.mobile).toBe('9876543210');
+    expect(details?.owner.created_at).toBe(details?.owner.updated_at);
+    expect(details?.visit.synced_at).toBeNull();
+    expect(details?.payments).toHaveLength(1);
+    expect(details?.payments[0]?.payment_date).toBe('2026-12-10');
+    expect(details?.payments[0]?.amount).toBe(50000);
+  });
+
+  test('createVisit skips payment row when received is 0 and rejects received > totalFee', () => {
+    const zeroPay = createVisit(
+      {
+        ownerName: 'Suresh Kale',
+        mobile: '9822001122',
+        visitDate: '2026-12-10',
+        disease: 'Fever',
+        totalFee: rupeesToPaise(800),
+        received: 0,
+      },
+      db
+    );
+
+    expect(zeroPay.paymentId).toBeNull();
+    const details = getVisitWithTotals(zeroPay.visitId, db);
+    expect(details?.paid).toBe(0);
+    expect(details?.pending).toBe(80000);
+    expect(details?.payments).toHaveLength(0);
+
+    expect(() =>
+      createVisit(
+        {
+          ownerName: 'Suresh Kale',
+          mobile: '9822001122',
+          visitDate: '2026-12-10',
+          disease: 'Fever',
+          totalFee: rupeesToPaise(800),
+          received: rupeesToPaise(900),
+        },
+        db
+      )
+    ).toThrow('Received amount cannot exceed total fee');
+  });
+
+  test('entering an existing mobile reuses the owner and does not create a duplicate', () => {
+    const first = createVisit(
+      {
+        ownerName: 'Mahesh Shinde',
+        mobile: '9911223344',
+        village: 'Phaltan',
+        visitDate: '2026-12-08',
+        disease: 'FMD',
+        totalFee: rupeesToPaise(1000),
+      },
+      db
+    );
+
+    const second = createVisit(
+      {
+        ownerName: 'Mahesh Shinde',
+        mobile: '+91 99112 23344',
+        village: 'Phaltan',
+        visitDate: '2026-12-09',
+        disease: 'Checkup',
+        totalFee: rupeesToPaise(500),
+      },
+      db
+    );
+
+    expect(second.ownerId).toBe(first.ownerId);
+    const allOwners = db.select().from(owners).all();
+    expect(allOwners).toHaveLength(1);
+  });
+
+  test('partial unique index enforces unique mobile only for active owners (deleted = 0)', () => {
+    const first = createVisit(
+      {
+        ownerName: 'Deleted Owner',
+        mobile: '9123456789',
+        visitDate: '2026-12-08',
+        disease: 'Checkup',
+        totalFee: rupeesToPaise(500),
+      },
+      db
+    );
+
+    // Direct duplicate active insert must fail at SQLite unique index level
+    expect(() =>
+      db
+        .insert(owners)
+        .values({
+          id: globalThis.crypto.randomUUID(),
+          name: 'Duplicate Active',
+          mobile: '9123456789',
+          village: null,
+          created_at: Date.now(),
+          updated_at: Date.now(),
+          deleted: 0,
+          synced_at: null,
+        })
+        .run()
+    ).toThrow();
+
+    // Soft-deleting the first owner allows creating a new active owner with the same mobile
+    db.update(owners)
+      .set({ deleted: 1, updated_at: Date.now() })
+      .where(eq(owners.id, first.ownerId))
+      .run();
+
+    const recreated = createVisit(
+      {
+        ownerName: 'New Active Owner',
+        mobile: '9123456789',
+        visitDate: '2026-12-09',
+        disease: 'Vaccination',
+        totalFee: rupeesToPaise(300),
+      },
+      db
+    );
+    expect(recreated.ownerId).not.toBe(first.ownerId);
+  });
+
+  test('addPayment enforces > 0 and <= pending, bringing pending to 0 on exact payoff', () => {
+    const { visitId } = createVisit(
+      {
+        ownerName: 'Ganesh More',
+        mobile: '9765432109',
+        visitDate: '2026-12-10',
+        disease: 'Bloat',
+        totalFee: rupeesToPaise(1200),
+        received: rupeesToPaise(200),
+      },
+      db
+    );
+
+    expect(() =>
+      addPayment({ visitId, amount: 0, paymentDate: '2026-12-11' }, db)
+    ).toThrow();
+    expect(() =>
+      addPayment({ visitId, amount: -100, paymentDate: '2026-12-11' }, db)
+    ).toThrow();
+    expect(() =>
+      addPayment({ visitId, amount: rupeesToPaise(1000.01), paymentDate: '2026-12-11' }, db)
+    ).toThrow('Payment amount exceeds pending balance');
+
+    const pay1 = addPayment(
+      { visitId, amount: rupeesToPaise(400), paymentDate: '2026-12-11', note: 'Cash' },
+      db
+    );
+    expect(pay1.pendingAfter).toBe(rupeesToPaise(600));
+
+    const pay2 = addPayment(
+      { visitId, amount: rupeesToPaise(600), paymentDate: '2026-12-12', note: 'UPI' },
+      db
+    );
+    expect(pay2.pendingAfter).toBe(0);
+
+    const details = getVisitWithTotals(visitId, db);
+    expect(details?.paid).toBe(rupeesToPaise(1200));
+    expect(details?.pending).toBe(0);
+
+    expect(() =>
+      addPayment({ visitId, amount: 1, paymentDate: '2026-12-12' }, db)
+    ).toThrow('Payment amount exceeds pending balance');
+  });
+
+  test('listPendingByOwner aggregates without join multiplication and sorts highest first', () => {
+    // Owner A: 2 visits (1500 total - 500 - 200 = 800 pending; plus 400 fully paid)
+    const a1 = createVisit(
+      {
+        ownerName: 'Owner A',
+        mobile: '9000000001',
+        village: 'Indapur',
+        visitDate: '2026-12-01',
+        disease: 'A1',
+        totalFee: rupeesToPaise(1500),
+        received: rupeesToPaise(500),
+      },
+      db
+    );
+    addPayment({ visitId: a1.visitId, amount: rupeesToPaise(200), paymentDate: '2026-12-02' }, db);
+    createVisit(
+      {
+        ownerName: 'Owner A',
+        mobile: '9000000001',
+        visitDate: '2026-12-03',
+        disease: 'A2',
+        totalFee: rupeesToPaise(400),
+        received: rupeesToPaise(400),
+      },
+      db
+    );
+
+    // Owner B: 2000 pending across 2 visits
+    createVisit(
+      {
+        ownerName: 'Owner B',
+        mobile: '9000000002',
+        village: 'Daund',
+        visitDate: '2026-12-04',
+        disease: 'B1',
+        totalFee: rupeesToPaise(1200),
+      },
+      db
+    );
+    createVisit(
+      {
+        ownerName: 'Owner B',
+        mobile: '9000000002',
+        visitDate: '2026-12-05',
+        disease: 'B2',
+        totalFee: rupeesToPaise(1000),
+        received: rupeesToPaise(200),
+      },
+      db
+    );
+
+    // Owner C: 0 pending (must be excluded)
+    createVisit(
+      {
+        ownerName: 'Owner C',
+        mobile: '9000000003',
+        visitDate: '2026-12-05',
+        disease: 'C1',
+        totalFee: rupeesToPaise(500),
+        received: rupeesToPaise(500),
+      },
+      db
+    );
+
+    const pendingList = listPendingByOwner(db);
+    expect(pendingList).toHaveLength(2);
+    expect(pendingList[0]).toMatchObject({
+      name: 'Owner B',
+      totalPending: rupeesToPaise(2000),
+      pendingVisitCount: 2,
+    });
+    expect(pendingList[1]).toMatchObject({
+      name: 'Owner A',
+      totalPending: rupeesToPaise(800),
+      pendingVisitCount: 1,
+    });
+  });
+
+  test('getReport, searchVisits, and soft deletes update totals and timestamps accurately', () => {
+    const v1 = createVisit(
+      {
+        ownerName: 'Kiran Jadhav',
+        mobile: '9888877777',
+        village: 'Saswad',
+        visitDate: '2026-12-01',
+        location: 'East Farm',
+        disease: 'Ketosis',
+        totalFee: rupeesToPaise(1000),
+        received: rupeesToPaise(300),
+      },
+      db
+    );
+    const laterPay = addPayment(
+      { visitId: v1.visitId, amount: rupeesToPaise(400), paymentDate: '2026-12-10' },
+      db
+    );
+
+    const v2 = createVisit(
+      {
+        ownerName: 'Vijay Pawar',
+        mobile: '9777766666',
+        village: 'Jejuri',
+        visitDate: '2026-12-10',
+        disease: 'Milk Fever',
+        totalFee: rupeesToPaise(2000),
+        received: rupeesToPaise(500),
+      },
+      db
+    );
+
+    // Range 2026-12-10..2026-12-10: v2 billed (2000), collected = laterPay (400) + v2 initial (500) = 900,
+    // overall pending = (1000 - 700) + (2000 - 500) = 1800
+    const report = getReport('2026-12-10', '2026-12-10', db);
+    expect(report).toEqual({
+      from: '2026-12-10',
+      to: '2026-12-10',
+      billed: rupeesToPaise(2000),
+      collected: rupeesToPaise(900),
+      pending: rupeesToPaise(1800),
+      visitCount: 1,
+    });
+
+    // Search checks owner name, mobile, village, location, disease
+    expect(searchVisits('Kiran', db)).toHaveLength(1);
+    expect(searchVisits('97777', db)).toHaveLength(1);
+    expect(searchVisits('Saswad', db)).toHaveLength(1);
+    expect(searchVisits('East Farm', db)).toHaveLength(1);
+    expect(searchVisits('Milk Fever', db)).toHaveLength(1);
+    expect(searchVisits('   ', db)).toHaveLength(0);
+    expect(searchVisits('%', db)).toHaveLength(0);
+
+    // Soft-delete later payment -> pending increases by 400
+    const beforePayRow = db.select().from(payments).where(eq(payments.id, laterPay.paymentId)).get();
+    expect(softDeletePayment(laterPay.paymentId, db)).toBe(true);
+    const afterPayRow = db.select().from(payments).where(eq(payments.id, laterPay.paymentId)).get();
+    expect(afterPayRow?.deleted).toBe(1);
+    expect(afterPayRow!.updated_at).toBeGreaterThanOrEqual(beforePayRow!.updated_at);
+    expect(getVisitWithTotals(v1.visitId, db)?.pending).toBe(rupeesToPaise(700));
+
+    // Soft-delete visit v2 -> excluded from search, pending, and reports, and child payment deleted too
+    expect(softDeleteVisit(v2.visitId, db)).toBe(true);
+    expect(softDeleteVisit(v2.visitId, db)).toBe(false);
+    expect(getVisitWithTotals(v2.visitId, db)).toBeNull();
+    expect(searchVisits('Vijay', db)).toHaveLength(0);
+
+    const v2Row = db.select().from(visits).where(eq(visits.id, v2.visitId)).get();
+    expect(v2Row?.deleted).toBe(1);
+    const v2Payments = db.select().from(payments).where(eq(payments.visit_id, v2.visitId)).all();
+    expect(v2Payments.every((p) => p.deleted === 1)).toBe(true);
+
+    const afterDeleteReport = getReport('2026-12-01', '2026-12-12', db);
+    expect(afterDeleteReport.billed).toBe(rupeesToPaise(1000));
+    expect(afterDeleteReport.collected).toBe(rupeesToPaise(300));
+    expect(afterDeleteReport.pending).toBe(rupeesToPaise(700));
+  });
+});

@@ -4,8 +4,10 @@
   "main": "expo-router/entry",
   "dependencies": {
     "drizzle-orm": "0.45.4",
+    "eas-cli": "^28.3.0",
     "expo": "58.1.2",
     "expo-constants": "58.0.16",
+    "expo-crypto": "58.0.9",
     "expo-dev-client": "58.0.22",
     "expo-font": "58.0.12",
     "expo-linking": "58.0.17",
@@ -23,8 +25,14 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@types/jest": "30.0.0",
     "@types/react": "19.3.3",
+    "@types/sql.js": "1.16.1",
+    "babel-plugin-inline-import": "3.0.0",
     "drizzle-kit": "0.31.11",
+    "jest": "30.5.2",
+    "jest-expo": "58.0.16",
+    "sql.js": "1.17.0",
     "typescript": "6.0.3"
   },
   "scripts": {
@@ -33,6 +41,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
+    "test": "jest",
     "typecheck": "tsc --noEmit"
   },
   "private": true

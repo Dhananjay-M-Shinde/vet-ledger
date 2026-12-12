@@ -1,2 +1,605 @@
-// Local SQLite queries will be added in the database setup step.
-export {};
+import { and, asc, desc, eq, gte, lte, or, sql } from 'drizzle-orm';
+import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
+import { isValidDateString, nowEpochMs, todayIST } from '../lib/dates';
+import { generateUUID } from '../lib/uuid';
+import * as schema from './schema';
+import { owners, payments, visits, type Owner, type Payment, type Visit } from './schema';
+
+export type AppDatabase = BaseSQLiteDatabase<'sync', any, typeof schema>;
+
+function getDefaultDb(): AppDatabase {
+  // Lazy require keeps unit tests decoupled from native expo-sqlite initialization.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return (require('./client') as typeof import('./client')).db;
+}
+
+function assertNonNegativeInteger(value: number, label: string): void {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`${label} must be a non-negative integer in paise`);
+  }
+}
+
+function assertPositiveInteger(value: number, label: string): void {
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new Error(`${label} must be a positive integer`);
+  }
+}
+
+/**
+ * Normalizes an Indian mobile number by stripping whitespace, formatting characters,
+ * leading +91 / 91 (12-digit), or leading 0 (11-digit), and requires exactly 10 digits.
+ */
+export function normalizeMobile(raw: string): string {
+  let cleaned = raw.trim().replace(/[\s\-()]/g, '');
+  if (cleaned.startsWith('+91')) {
+    cleaned = cleaned.slice(3);
+  } else if (cleaned.length === 12 && cleaned.startsWith('91')) {
+    cleaned = cleaned.slice(2);
+  } else if (cleaned.length === 11 && cleaned.startsWith('0')) {
+    cleaned = cleaned.slice(1);
+  }
+  if (!/^\d{10}$/.test(cleaned)) {
+    throw new Error('Mobile number must be 10 digits');
+  }
+  return cleaned;
+}
+
+export interface CreateVisitInput {
+  ownerName: string;
+  mobile: string;
+  village?: string | null;
+  visitDate?: string;
+  location?: string | null;
+  animalType?: string | null;
+  animalCount?: number;
+  disease: string;
+  treatment?: string | null;
+  totalFee: number;
+  received?: number;
+  paymentNote?: string | null;
+}
+
+export interface CreateVisitResult {
+  visitId: string;
+  ownerId: string;
+  paymentId: string | null;
+}
+
+/**
+ * In a single transaction:
+ * 1. Finds an active (non-deleted) owner by normalized mobile, or creates one.
+ * 2. Inserts the visit.
+ * 3. Inserts a payment row dated visitDate if received > 0.
+ */
+export function createVisit(
+  input: CreateVisitInput,
+  database: AppDatabase = getDefaultDb()
+): CreateVisitResult {
+  const ownerName = input.ownerName.trim();
+  if (!ownerName) {
+    throw new Error('Owner name is required');
+  }
+  const disease = input.disease.trim();
+  if (!disease) {
+    throw new Error('Disease is required');
+  }
+
+  const normalizedMobile = normalizeMobile(input.mobile);
+  const visitDate = input.visitDate ?? todayIST();
+  if (!isValidDateString(visitDate)) {
+    throw new Error(`Invalid visit date: "${visitDate}"`);
+  }
+
+  const animalCount = input.animalCount ?? 1;
+  assertPositiveInteger(animalCount, 'Animal count');
+
+  assertNonNegativeInteger(input.totalFee, 'Total fee');
+  const received = input.received ?? 0;
+  assertNonNegativeInteger(received, 'Received amount');
+
+  if (received > input.totalFee) {
+    throw new Error('Received amount cannot exceed total fee');
+  }
+
+  const village = input.village?.trim() || null;
+  const location = input.location?.trim() || null;
+  const animalType = input.animalType?.trim() || null;
+  const treatment = input.treatment?.trim() || null;
+  const paymentNote = input.paymentNote?.trim() || null;
+
+  return database.transaction((tx) => {
+    const now = nowEpochMs();
+
+    const existingOwner = tx
+      .select()
+      .from(owners)
+      .where(and(eq(owners.mobile, normalizedMobile), eq(owners.deleted, 0)))
+      .get();
+
+    let ownerId: string;
+    if (existingOwner) {
+      ownerId = existingOwner.id;
+    } else {
+      ownerId = generateUUID();
+      tx.insert(owners)
+        .values({
+          id: ownerId,
+          name: ownerName,
+          mobile: normalizedMobile,
+          village,
+          created_at: now,
+          updated_at: now,
+          deleted: 0,
+          synced_at: null,
+        })
+        .run();
+    }
+
+    const visitId = generateUUID();
+    tx.insert(visits)
+      .values({
+        id: visitId,
+        owner_id: ownerId,
+        visit_date: visitDate,
+        location,
+        animal_type: animalType,
+        animal_count: animalCount,
+        disease,
+        treatment,
+        total_fee: input.totalFee,
+        created_at: now,
+        updated_at: now,
+        deleted: 0,
+        synced_at: null,
+      })
+      .run();
+
+    let paymentId: string | null = null;
+    if (received > 0) {
+      paymentId = generateUUID();
+      tx.insert(payments)
+        .values({
+          id: paymentId,
+          visit_id: visitId,
+          payment_date: visitDate,
+          amount: received,
+          note: paymentNote,
+          created_at: now,
+          updated_at: now,
+          deleted: 0,
+          synced_at: null,
+        })
+        .run();
+    }
+
+    return { visitId, ownerId, paymentId };
+  });
+}
+
+export interface AddPaymentInput {
+  visitId: string;
+  amount: number;
+  paymentDate?: string;
+  note?: string | null;
+}
+
+export interface AddPaymentResult {
+  paymentId: string;
+  pendingAfter: number;
+}
+
+/**
+ * Adds a payment against a non-deleted visit.
+ * Rejects if amount <= 0 or if amount exceeds the visit's current pending balance.
+ */
+export function addPayment(
+  input: AddPaymentInput,
+  database: AppDatabase = getDefaultDb()
+): AddPaymentResult {
+  assertPositiveInteger(input.amount, 'Payment amount');
+
+  const paymentDate = input.paymentDate ?? todayIST();
+  if (!isValidDateString(paymentDate)) {
+    throw new Error(`Invalid payment date: "${paymentDate}"`);
+  }
+
+  const note = input.note?.trim() || null;
+
+  return database.transaction((tx) => {
+    const visit = tx
+      .select()
+      .from(visits)
+      .where(and(eq(visits.id, input.visitId), eq(visits.deleted, 0)))
+      .get();
+
+    if (!visit) {
+      throw new Error('Visit not found');
+    }
+
+    const paidRow = tx
+      .select({
+        paid: sql<number>`COALESCE(SUM(${payments.amount}), 0)`,
+      })
+      .from(payments)
+      .where(and(eq(payments.visit_id, input.visitId), eq(payments.deleted, 0)))
+      .get();
+
+    const paid = Number(paidRow?.paid ?? 0);
+    const pending = visit.total_fee - paid;
+
+    if (input.amount > pending) {
+      throw new Error('Payment amount exceeds pending balance');
+    }
+
+    const now = nowEpochMs();
+    const paymentId = generateUUID();
+
+    tx.insert(payments)
+      .values({
+        id: paymentId,
+        visit_id: input.visitId,
+        payment_date: paymentDate,
+        amount: input.amount,
+        note,
+        created_at: now,
+        updated_at: now,
+        deleted: 0,
+        synced_at: null,
+      })
+      .run();
+
+    return {
+      paymentId,
+      pendingAfter: pending - input.amount,
+    };
+  });
+}
+
+export interface VisitWithTotals {
+  visit: Visit;
+  owner: Owner;
+  payments: Payment[];
+  total: number;
+  paid: number;
+  pending: number;
+}
+
+/**
+ * Returns a non-deleted visit along with its owner, active payments, total, paid, and pending.
+ * Returns null if the visit does not exist or is soft-deleted.
+ */
+export function getVisitWithTotals(
+  visitId: string,
+  database: AppDatabase = getDefaultDb()
+): VisitWithTotals | null {
+  const row = database
+    .select({
+      visit: visits,
+      owner: owners,
+    })
+    .from(visits)
+    .innerJoin(owners, eq(visits.owner_id, owners.id))
+    .where(and(eq(visits.id, visitId), eq(visits.deleted, 0), eq(owners.deleted, 0)))
+    .get();
+
+  if (!row) {
+    return null;
+  }
+
+  const visitPayments = database
+    .select()
+    .from(payments)
+    .where(and(eq(payments.visit_id, visitId), eq(payments.deleted, 0)))
+    .orderBy(asc(payments.payment_date), asc(payments.created_at))
+    .all();
+
+  const paid = visitPayments.reduce((sum, p) => sum + p.amount, 0);
+  const total = row.visit.total_fee;
+  const pending = total - paid;
+
+  return {
+    visit: row.visit,
+    owner: row.owner,
+    payments: visitPayments,
+    total,
+    paid,
+    pending,
+  };
+}
+
+export interface OwnerPendingSummary {
+  ownerId: string;
+  name: string;
+  mobile: string;
+  village: string | null;
+  totalPending: number;
+  pendingVisitCount: number;
+}
+
+/**
+ * Lists owners with total pending > 0 across their non-deleted visits, sorted highest pending first.
+ */
+export function listPendingByOwner(
+  database: AppDatabase = getDefaultDb()
+): OwnerPendingSummary[] {
+  const visitPaid = database.$with('visit_paid').as(
+    database
+      .select({
+        visit_id: payments.visit_id,
+        paid: sql<number>`COALESCE(SUM(${payments.amount}), 0)`.as('paid'),
+      })
+      .from(payments)
+      .where(eq(payments.deleted, 0))
+      .groupBy(payments.visit_id)
+  );
+
+  const pendingPerVisitExpr = sql<number>`(${visits.total_fee} - COALESCE(${visitPaid.paid}, 0))`;
+  const totalPendingExpr = sql<number>`COALESCE(SUM(${pendingPerVisitExpr}), 0)`;
+  const pendingVisitCountExpr = sql<number>`COALESCE(SUM(CASE WHEN ${pendingPerVisitExpr} > 0 THEN 1 ELSE 0 END), 0)`;
+
+  const rows = database
+    .with(visitPaid)
+    .select({
+      ownerId: owners.id,
+      name: owners.name,
+      mobile: owners.mobile,
+      village: owners.village,
+      totalPending: totalPendingExpr,
+      pendingVisitCount: pendingVisitCountExpr,
+    })
+    .from(owners)
+    .innerJoin(visits, and(eq(visits.owner_id, owners.id), eq(visits.deleted, 0)))
+    .leftJoin(visitPaid, eq(visitPaid.visit_id, visits.id))
+    .where(eq(owners.deleted, 0))
+    .groupBy(owners.id)
+    .having(sql`${totalPendingExpr} > 0`)
+    .orderBy(desc(totalPendingExpr), asc(owners.name))
+    .all();
+
+  return rows.map((row) => ({
+    ownerId: row.ownerId,
+    name: row.name,
+    mobile: row.mobile,
+    village: row.village,
+    totalPending: Number(row.totalPending),
+    pendingVisitCount: Number(row.pendingVisitCount),
+  }));
+}
+
+export interface ReportSummary {
+  from: string;
+  to: string;
+  billed: number;
+  collected: number;
+  pending: number;
+  visitCount: number;
+}
+
+/**
+ * Computes report totals for [from, to] (inclusive YYYY-MM-DD):
+ * - billed: sum of total_fee for non-deleted visits with visit_date in range
+ * - collected: sum of amount for non-deleted payments (on non-deleted visits) with payment_date in range
+ * - pending: overall pending across all non-deleted visits as of today
+ */
+export function getReport(
+  from: string,
+  to: string,
+  database: AppDatabase = getDefaultDb()
+): ReportSummary {
+  if (!isValidDateString(from) || !isValidDateString(to)) {
+    throw new Error('Invalid report date range');
+  }
+  if (from > to) {
+    throw new Error('Report start date must not be after end date');
+  }
+
+  const billedRow = database
+    .select({
+      visitCount: sql<number>`COUNT(*)`,
+      billed: sql<number>`COALESCE(SUM(${visits.total_fee}), 0)`,
+    })
+    .from(visits)
+    .where(and(eq(visits.deleted, 0), gte(visits.visit_date, from), lte(visits.visit_date, to)))
+    .get();
+
+  const collectedRow = database
+    .select({
+      collected: sql<number>`COALESCE(SUM(${payments.amount}), 0)`,
+    })
+    .from(payments)
+    .innerJoin(visits, eq(payments.visit_id, visits.id))
+    .where(
+      and(
+        eq(payments.deleted, 0),
+        eq(visits.deleted, 0),
+        gte(payments.payment_date, from),
+        lte(payments.payment_date, to)
+      )
+    )
+    .get();
+
+  const allBilledRow = database
+    .select({
+      totalBilled: sql<number>`COALESCE(SUM(${visits.total_fee}), 0)`,
+    })
+    .from(visits)
+    .where(eq(visits.deleted, 0))
+    .get();
+
+  const allPaidRow = database
+    .select({
+      totalPaid: sql<number>`COALESCE(SUM(${payments.amount}), 0)`,
+    })
+    .from(payments)
+    .innerJoin(visits, eq(payments.visit_id, visits.id))
+    .where(and(eq(payments.deleted, 0), eq(visits.deleted, 0)))
+    .get();
+
+  const totalBilledAll = Number(allBilledRow?.totalBilled ?? 0);
+  const totalPaidAll = Number(allPaidRow?.totalPaid ?? 0);
+
+  return {
+    from,
+    to,
+    billed: Number(billedRow?.billed ?? 0),
+    collected: Number(collectedRow?.collected ?? 0),
+    pending: totalBilledAll - totalPaidAll,
+    visitCount: Number(billedRow?.visitCount ?? 0),
+  };
+}
+
+export interface VisitSearchRow {
+  visitId: string;
+  ownerId: string;
+  ownerName: string;
+  ownerMobile: string;
+  ownerVillage: string | null;
+  visitDate: string;
+  location: string | null;
+  animalType: string | null;
+  animalCount: number;
+  disease: string;
+  treatment: string | null;
+  totalFee: number;
+  paid: number;
+  pending: number;
+}
+
+function escapeLikePattern(value: string): string {
+  return value.replace(/[!%_]/g, (ch) => `!${ch}`);
+}
+
+/**
+ * Searches non-deleted visits across owner name, mobile, village, visit location, and disease.
+ * Returns an empty array when the search text is blank.
+ */
+export function searchVisits(
+  text: string,
+  database: AppDatabase = getDefaultDb()
+): VisitSearchRow[] {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return [];
+  }
+
+  const pattern = `%${escapeLikePattern(trimmed)}%`;
+  const visitPaid = database.$with('visit_paid').as(
+    database
+      .select({
+        visit_id: payments.visit_id,
+        paid: sql<number>`COALESCE(SUM(${payments.amount}), 0)`.as('paid'),
+      })
+      .from(payments)
+      .where(eq(payments.deleted, 0))
+      .groupBy(payments.visit_id)
+  );
+
+  const paidExpr = sql<number>`COALESCE(${visitPaid.paid}, 0)`;
+
+  const rows = database
+    .with(visitPaid)
+    .select({
+      visitId: visits.id,
+      ownerId: owners.id,
+      ownerName: owners.name,
+      ownerMobile: owners.mobile,
+      ownerVillage: owners.village,
+      visitDate: visits.visit_date,
+      location: visits.location,
+      animalType: visits.animal_type,
+      animalCount: visits.animal_count,
+      disease: visits.disease,
+      treatment: visits.treatment,
+      totalFee: visits.total_fee,
+      paid: paidExpr,
+    })
+    .from(visits)
+    .innerJoin(owners, eq(visits.owner_id, owners.id))
+    .leftJoin(visitPaid, eq(visitPaid.visit_id, visits.id))
+    .where(
+      and(
+        eq(visits.deleted, 0),
+        eq(owners.deleted, 0),
+        or(
+          sql`${owners.name} LIKE ${pattern} ESCAPE '!'`,
+          sql`${owners.mobile} LIKE ${pattern} ESCAPE '!'`,
+          sql`COALESCE(${owners.village}, '') LIKE ${pattern} ESCAPE '!'`,
+          sql`COALESCE(${visits.location}, '') LIKE ${pattern} ESCAPE '!'`,
+          sql`${visits.disease} LIKE ${pattern} ESCAPE '!'`
+        )
+      )
+    )
+    .orderBy(desc(visits.visit_date), desc(visits.created_at))
+    .all();
+
+  return rows.map((row) => {
+    const paid = Number(row.paid);
+    return {
+      ...row,
+      paid,
+      pending: row.totalFee - paid,
+    };
+  });
+}
+
+/**
+ * Soft-deletes a visit (deleted = 1) and all of its active child payments in one transaction,
+ * updating updated_at on every modified row.
+ */
+export function softDeleteVisit(
+  visitId: string,
+  database: AppDatabase = getDefaultDb()
+): boolean {
+  return database.transaction((tx) => {
+    const existing = tx
+      .select({ id: visits.id })
+      .from(visits)
+      .where(and(eq(visits.id, visitId), eq(visits.deleted, 0)))
+      .get();
+
+    if (!existing) {
+      return false;
+    }
+
+    const now = nowEpochMs();
+    tx.update(visits)
+      .set({ deleted: 1, updated_at: now })
+      .where(and(eq(visits.id, visitId), eq(visits.deleted, 0)))
+      .run();
+
+    tx.update(payments)
+      .set({ deleted: 1, updated_at: now })
+      .where(and(eq(payments.visit_id, visitId), eq(payments.deleted, 0)))
+      .run();
+
+    return true;
+  });
+}
+
+/**
+ * Soft-deletes a single payment (deleted = 1) and sets updated_at.
+ */
+export function softDeletePayment(
+  paymentId: string,
+  database: AppDatabase = getDefaultDb()
+): boolean {
+  return database.transaction((tx) => {
+    const existing = tx
+      .select({ id: payments.id })
+      .from(payments)
+      .where(and(eq(payments.id, paymentId), eq(payments.deleted, 0)))
+      .get();
+
+    if (!existing) {
+      return false;
+    }
+
+    const now = nowEpochMs();
+    tx.update(payments)
+      .set({ deleted: 1, updated_at: now })
+      .where(and(eq(payments.id, paymentId), eq(payments.deleted, 0)))
+      .run();
+
+    return true;
+  });
+}

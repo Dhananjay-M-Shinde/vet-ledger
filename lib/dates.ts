@@ -31,6 +31,46 @@ export function offsetISTDateString(daysOffset: number, baseMs: number = Date.no
 }
 
 /**
+ * Returns the Monday (YYYY-MM-DD in IST) of the week containing `baseMs`.
+ */
+export function startOfWeekIST(baseMs: number = Date.now()): string {
+  const istDate = new Date(baseMs + IST_OFFSET_MS);
+  const utcDay = istDate.getUTCDay(); // 0 = Sun, 1 = Mon, ... 6 = Sat
+  const daysSinceMonday = utcDay === 0 ? 6 : utcDay - 1;
+  return offsetISTDateString(-daysSinceMonday, baseMs);
+}
+
+/**
+ * Returns the first day of the month (YYYY-MM-01 in IST) containing `baseMs`.
+ */
+export function startOfMonthIST(baseMs: number = Date.now()): string {
+  const istDate = new Date(baseMs + IST_OFFSET_MS);
+  const year = istDate.getUTCFullYear();
+  const month = (istDate.getUTCMonth() + 1).toString().padStart(2, '0');
+  return `${year}-${month}-01`;
+}
+
+export type ReportPreset = 'today' | 'week' | 'month';
+
+/**
+ * Computes inclusive [from, to] IST date range for Today, This week (Mon..today), or This month.
+ */
+export function getReportPresetRange(
+  preset: ReportPreset,
+  baseMs: number = Date.now()
+): { from: string; to: string } {
+  const to = toISTDateString(baseMs);
+  switch (preset) {
+    case 'today':
+      return { from: to, to };
+    case 'week':
+      return { from: startOfWeekIST(baseMs), to };
+    case 'month':
+      return { from: startOfMonthIST(baseMs), to };
+  }
+}
+
+/**
  * Returns current time as epoch milliseconds.
  */
 export function nowEpochMs(): number {

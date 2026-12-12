@@ -638,6 +638,27 @@ export function listRecentVisits(
 }
 
 /**
+ * Lists all non-deleted visits whose visit_date falls within [from, to] (inclusive YYYY-MM-DD),
+ * ordered newest first, with computed paid and pending totals.
+ */
+export function listVisitsInRange(
+  from: string,
+  to: string,
+  database: AppDatabase = getDefaultDb()
+): VisitSearchRow[] {
+  if (!isValidDateString(from) || !isValidDateString(to)) {
+    throw new Error('Invalid report date range');
+  }
+  if (from > to) {
+    throw new Error('Report start date must not be after end date');
+  }
+  return queryVisitSummaries(
+    database,
+    and(gte(visits.visit_date, from), lte(visits.visit_date, to))
+  );
+}
+
+/**
  * Searches non-deleted visits across owner name, mobile, village, visit location, and disease.
  * Returns an empty array when the search text is blank.
  */

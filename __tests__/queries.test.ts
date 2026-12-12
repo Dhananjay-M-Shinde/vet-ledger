@@ -11,6 +11,7 @@ import {
   getVisitWithTotals,
   listPendingByOwner,
   listRecentVisits,
+  listVisitsInRange,
   normalizeMobile,
   searchVisits,
   searchOwners,
@@ -574,5 +575,55 @@ describe('db/queries', () => {
     expect(ledger?.totalBilled).toBe(rupeesToPaise(3000));
     expect(ledger?.totalPaid).toBe(rupeesToPaise(800));
     expect(ledger?.totalPending).toBe(rupeesToPaise(2200));
+  });
+
+  test('listVisitsInRange matches getReport billed/visitCount and excludes soft-deleted visits', () => {
+    const v1 = createVisit(
+      {
+        ownerName: 'Visit Dec 1',
+        mobile: '9800000001',
+        visitDate: '2026-12-01',
+        disease: 'Checkup',
+        totalFee: rupeesToPaise(500),
+        received: rupeesToPaise(200),
+      },
+      db
+    );
+    const v2 = createVisit(
+      {
+        ownerName: 'Visit Dec 10',
+        mobile: '9800000002',
+        visitDate: '2026-12-10',
+        disease: 'Mastitis',
+        totalFee: rupeesToPaise(1500),
+        received: rupeesToPaise(500),
+      },
+      db
+    );
+    const v3 = createVisit(
+      {
+        ownerName: 'Visit Dec 12 Deleted',
+        mobile: '9800000003',
+        visitDate: '2026-12-12',
+        disease: 'Fever',
+        totalFee: rupeesToPaise(900),
+      },
+      db
+    );
+    softDeleteVisit(v3.visitId, db);
+
+    // Later payment on v1 made inside Dec 10..Dec 12
+    addPayment({ visitId: v1.visitId, amount: rupeesToPaise(300), paymentDate: '2026-12-11' }, db);
+
+    const rangeVisits = listVisitsInRange('2026-12-10', '2026-12-12', db);
+    expect(rangeVisits.map((v) => v.visitId)).toEqual([v2.visitId]);
+
+    const report = getReport('2026-12-10', '2026-12-12', db);
+    expect(report.visitCount).toBe(rangeVisits.length);
+    expect(report.billed).toBe(rangeVisits.reduce((sum, v) => sum + v.totalFee, 0));
+    expect(report.collected).toBe(rupeesToPaise(800)); // 500 from v2 + 300 later payment on v1
+    expect(report.pending).toBe(rupeesToPaise(1000)); // v1 is 0, v2 is 1000
+
+    expect(() => listVisitsInRange('2026-12-12', '2026-12-10', db)).toThrow();
   });
 });

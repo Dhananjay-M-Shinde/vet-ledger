@@ -1,5 +1,13 @@
 import { describe, expect, test } from '@jest/globals';
-import { isValidDateString, offsetISTDateString, toISTDateString, todayIST } from '../lib/dates';
+import {
+  getReportPresetRange,
+  isValidDateString,
+  offsetISTDateString,
+  startOfMonthIST,
+  startOfWeekIST,
+  toISTDateString,
+  todayIST,
+} from '../lib/dates';
 import { formatINR, paiseToRupees, rupeesToPaise } from '../lib/money';
 
 describe('lib/money', () => {
@@ -63,6 +71,33 @@ describe('lib/dates', () => {
     const base = Date.UTC(2026, 11, 12, 10, 0, 0); // 15:30 IST on 2026-12-12
     expect(offsetISTDateString(0, base)).toBe('2026-12-12');
     expect(offsetISTDateString(-1, base)).toBe('2026-12-11');
+  });
+
+  test('startOfWeekIST, startOfMonthIST, and getReportPresetRange compute IST bounds', () => {
+    // Saturday 2026-12-12 15:30 IST -> Monday is 2026-12-07
+    const saturday = Date.UTC(2026, 11, 12, 10, 0, 0);
+    expect(startOfWeekIST(saturday)).toBe('2026-12-07');
+    expect(startOfMonthIST(saturday)).toBe('2026-12-01');
+    expect(getReportPresetRange('today', saturday)).toEqual({
+      from: '2026-12-12',
+      to: '2026-12-12',
+    });
+    expect(getReportPresetRange('week', saturday)).toEqual({
+      from: '2026-12-07',
+      to: '2026-12-12',
+    });
+    expect(getReportPresetRange('month', saturday)).toEqual({
+      from: '2026-12-01',
+      to: '2026-12-12',
+    });
+
+    // Sunday 2026-12-13 15:30 IST -> Monday of same week is still 2026-12-07
+    const sunday = Date.UTC(2026, 11, 13, 10, 0, 0);
+    expect(startOfWeekIST(sunday)).toBe('2026-12-07');
+
+    // Monday 2026-12-07 00:15 IST (18:45 UTC on Dec 6) -> Monday is 2026-12-07
+    const mondayEarly = Date.UTC(2026, 11, 6, 18, 45, 0);
+    expect(startOfWeekIST(mondayEarly)).toBe('2026-12-07');
   });
 
   test('isValidDateString validates real calendar dates', () => {

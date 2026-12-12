@@ -156,25 +156,16 @@ export default function HomeScreen() {
 
         {/* Quick Links */}
         <View style={styles.quickLinksRow}>
-          <Pressable
-            onPress={() => router.push('/pending')}
-            style={({ pressed }) => [
-              styles.quickLinkButton,
-              pressed && styles.quickLinkPressed,
-            ]}
-          >
-            <Text style={styles.quickLinkText}>Pending</Text>
-          </Pressable>
-          {[
-            { label: 'Reports', step: 'Step 7' },
-            { label: 'Search', step: 'Step 7' },
-          ].map((link) => (
+          {(
+            [
+              { label: 'Pending', route: '/pending' },
+              { label: 'Reports', route: '/reports' },
+              { label: 'Search', route: '/search' },
+            ] as const
+          ).map((link) => (
             <Pressable
               key={link.label}
-              onPress={() => {
-                setShowAddAnother(false);
-                setSnackbarMessage(`${link.label} screen will be added in ${link.step}`);
-              }}
+              onPress={() => router.push(link.route)}
               style={({ pressed }) => [
                 styles.quickLinkButton,
                 pressed && styles.quickLinkPressed,

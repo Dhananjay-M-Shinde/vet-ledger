@@ -134,7 +134,7 @@ Add an index on `(vet_id, updated_at)` for each table.
 - Backup status chip
 
 ### Add / Edit Visit
-Fields in order: Date (default today), Owner (autocomplete by name or mobile; selecting fills mobile and village), Mobile, Village/Location, Animal type, Animal count, Disease, Treatment/notes, Total fee, Received now, **Remaining (live, read-only)**.
+Fields in order: Date (default today), Owner (autocomplete by name or mobile; selecting fills mobile and village), Mobile (manual entry or pick from phone Contacts), Village/Location, Animal type, Animal count, Disease, Treatment/notes, Total fee, Received now, **Remaining (live, read-only)**.
 - Numeric keypad for money, mobile and count
 - Validation: name, mobile (10 digits), disease and total fee required; received <= total fee
 - Save returns to Home with a confirmation, and an "Add another" option

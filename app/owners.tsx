@@ -1,7 +1,7 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
-import { Button, Searchbar, Surface, Text } from 'react-native-paper';
+import { Button, Surface, Text, TextInput } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { listOwners, type OwnerDirectoryRow } from '../db/queries';
 import { formatINR } from '../lib/money';
@@ -32,13 +32,27 @@ export default function OwnersScreen() {
   return (
     <View style={styles.root}>
       <View style={styles.topBar}>
-        <Searchbar
-          placeholder="Search owner name, mobile, village"
-          value={query}
-          onChangeText={handleQueryChange}
-          style={styles.searchBar}
-          inputStyle={styles.searchInput}
-        />
+        <View style={styles.searchRow}>
+          <View style={styles.searchInputWrap}>
+            <TextInput
+              label="Search owners"
+              placeholder="Name, mobile, or village"
+              value={query}
+              onChangeText={handleQueryChange}
+              mode="outlined"
+              autoCapitalize="none"
+              outlineStyle={styles.searchOutline}
+            />
+          </View>
+          {query.length > 0 ? (
+            <Pressable
+              onPress={() => handleQueryChange('')}
+              style={({ pressed }) => [styles.clearBtn, pressed && styles.pressed]}
+            >
+              <Text style={styles.clearBtnText}>Clear</Text>
+            </Pressable>
+          ) : null}
+        </View>
 
         <Button
           mode="contained"
@@ -135,14 +149,32 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
     gap: 10,
   },
-  searchBar: {
-    backgroundColor: COLORS.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
-  searchInput: {
+  searchInputWrap: {
+    flex: 1,
+  },
+  searchOutline: {
+    borderRadius: 10,
+  },
+  clearBtn: {
     minHeight: 48,
+    marginTop: 6,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  clearBtnText: {
+    color: COLORS.text,
+    fontWeight: '700',
+    fontSize: 14,
   },
   addBtn: {
     borderRadius: 12,

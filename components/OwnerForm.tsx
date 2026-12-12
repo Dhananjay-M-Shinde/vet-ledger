@@ -12,6 +12,7 @@ import { Button, HelperText, Surface, Text, TextInput } from 'react-native-paper
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createOwner, updateOwner } from '../db/queries';
 import type { Owner } from '../db/schema';
+import type { DeviceContactEntry } from '../lib/contacts';
 import {
   ownerFormSchema,
   tryParseLivestockCount,
@@ -19,6 +20,7 @@ import {
 } from '../lib/ownerSchema';
 import { COLORS } from '../lib/theme';
 import { zodResolver } from '../lib/zodResolver';
+import { ContactPickerDialog } from './ContactPickerDialog';
 
 export interface OwnerFormProps {
   mode?: 'create' | 'edit';
@@ -36,6 +38,7 @@ export function OwnerForm({
   const isEdit = mode === 'edit';
   const insets = useSafeAreaInsets();
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [contactPickerOpen, setContactPickerOpen] = useState(false);
 
   const {
     control,
@@ -55,6 +58,13 @@ export function OwnerForm({
   });
 
   const livestockRaw = watch('livestockCount');
+
+  const handleSelectContact = (contact: DeviceContactEntry) => {
+    setValue('mobile', contact.mobile, { shouldValidate: true });
+    if (contact.name !== 'Unnamed Contact') {
+      setValue('name', contact.name, { shouldValidate: true });
+    }
+  };
 
   const adjustLivestockCount = (delta: number) => {
     const current = tryParseLivestockCount(livestockRaw) ?? 0;
@@ -116,6 +126,17 @@ export function OwnerForm({
           <Text variant="labelLarge" style={styles.sectionLabel}>
             Owner Details
           </Text>
+
+          <Pressable
+            onPress={() => setContactPickerOpen(true)}
+            style={({ pressed }) => [
+              styles.contactBannerBtn,
+              pressed && styles.stepBtnPressed,
+            ]}
+            accessibilityLabel="Add owner name and mobile from contact list"
+          >
+            <Text style={styles.contactBannerBtnText}>+ Add from Contact List</Text>
+          </Pressable>
 
           <Controller
             control={control}
@@ -252,6 +273,12 @@ export function OwnerForm({
           {isEdit ? 'Save Profile Changes' : 'Save Owner Profile'}
         </Button>
       </ScrollView>
+
+      <ContactPickerDialog
+        visible={contactPickerOpen}
+        onDismiss={() => setContactPickerOpen(false)}
+        onSelect={handleSelectContact}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -286,6 +313,22 @@ const styles = StyleSheet.create({
   },
   fieldGap: {
     marginBottom: 8,
+  },
+  contactBannerBtn: {
+    minHeight: 48,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    marginBottom: 12,
+  },
+  contactBannerBtnText: {
+    color: '#134E4A',
+    fontWeight: '700',
+    fontSize: 15,
   },
   countRow: {
     flexDirection: 'row',

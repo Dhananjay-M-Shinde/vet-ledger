@@ -17,6 +17,7 @@ import {
   type CreateVisitResult,
 } from '../db/queries';
 import type { Owner } from '../db/schema';
+import type { DeviceContactEntry } from '../lib/contacts';
 import { offsetISTDateString, todayIST } from '../lib/dates';
 import { formatINR } from '../lib/money';
 import { COLORS } from '../lib/theme';
@@ -27,6 +28,7 @@ import {
   type VisitFormValues,
 } from '../lib/visitSchema';
 import { zodResolver } from '../lib/zodResolver';
+import { ContactPickerDialog } from './ContactPickerDialog';
 
 const ANIMAL_SUGGESTIONS = ['Cow', 'Buffalo', 'Goat'] as const;
 
@@ -50,6 +52,7 @@ export function VisitForm({
   const [ownerFocused, setOwnerFocused] = useState(false);
   const [selectedOwnerId, setSelectedOwnerId] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [contactPickerOpen, setContactPickerOpen] = useState(false);
 
   const today = todayIST();
   const yesterday = offsetISTDateString(-1);
@@ -117,6 +120,22 @@ export function VisitForm({
     setValue('ownerName', '', { shouldValidate: false });
     setValue('mobile', '', { shouldValidate: false });
     setValue('village', '', { shouldValidate: false });
+  };
+
+  const handleSelectContact = (contact: DeviceContactEntry) => {
+    const exactMatch = searchOwners(contact.mobile, 5).find(
+      (owner) => owner.mobile === contact.mobile
+    );
+    if (exactMatch) {
+      handleSelectOwner(exactMatch);
+      return;
+    }
+
+    setSelectedOwnerId(null);
+    setValue('mobile', contact.mobile, { shouldValidate: true });
+    if (contact.name !== 'Unnamed Contact') {
+      setValue('ownerName', contact.name, { shouldValidate: true });
+    }
   };
 
   const adjustAnimalCount = (delta: number) => {
@@ -277,6 +296,17 @@ export function VisitForm({
               </Pressable>
             ) : null}
           </View>
+
+          <Pressable
+            onPress={() => setContactPickerOpen(true)}
+            style={({ pressed }) => [
+              styles.contactBannerBtn,
+              pressed && styles.pillButtonPressed,
+            ]}
+            accessibilityLabel="Add owner name and mobile from contact list"
+          >
+            <Text style={styles.contactBannerBtnText}>+ Add from Contact List</Text>
+          </Pressable>
 
           <Controller
             control={control}
@@ -697,6 +727,12 @@ export function VisitForm({
           {isEdit ? 'Save Changes' : 'Save Visit'}
         </Button>
       </ScrollView>
+
+      <ContactPickerDialog
+        visible={contactPickerOpen}
+        onDismiss={() => setContactPickerOpen(false)}
+        onSelect={handleSelectContact}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -752,6 +788,22 @@ const styles = StyleSheet.create({
   },
   fieldBlock: {
     marginBottom: 12,
+  },
+  contactBannerBtn: {
+    minHeight: 48,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    marginBottom: 12,
+  },
+  contactBannerBtnText: {
+    color: '#134E4A',
+    fontWeight: '700',
+    fontSize: 15,
   },
   fieldLast: {
     marginBottom: 0,

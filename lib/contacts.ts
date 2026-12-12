@@ -8,6 +8,7 @@ export interface DeviceContactEntry {
 }
 
 export interface RawContactPhone {
+  id?: string | null;
   number?: string | null;
   digits?: string | null;
   label?: string | null;
@@ -15,18 +16,22 @@ export interface RawContactPhone {
 
 export interface RawContactLike {
   id?: string | null;
+  fullName?: string | null;
   name?: string | null;
+  givenName?: string | null;
   firstName?: string | null;
+  familyName?: string | null;
   lastName?: string | null;
+  phones?: RawContactPhone[] | null;
   phoneNumbers?: RawContactPhone[] | null;
 }
 
 function resolveDisplayName(contact: RawContactLike): string {
-  const direct = contact.name?.trim();
+  const direct = (contact.fullName ?? contact.name)?.trim();
   if (direct) {
     return direct;
   }
-  const combined = [contact.firstName, contact.lastName]
+  const combined = [contact.givenName ?? contact.firstName, contact.familyName ?? contact.lastName]
     .map((part) => part?.trim())
     .filter(Boolean)
     .join(' ');
@@ -44,7 +49,7 @@ export function extractValidContactEntries(
 
   for (let i = 0; i < rawContacts.length; i += 1) {
     const contact = rawContacts[i];
-    const phones = contact.phoneNumbers;
+    const phones = contact.phones ?? contact.phoneNumbers;
     if (!phones || phones.length === 0) {
       continue;
     }
@@ -154,16 +159,14 @@ export async function loadDeviceContacts(forceRefresh = false): Promise<LoadCont
     return { permissionGranted: true, entries: cachedEntries };
   }
 
-  const { data } = await Contacts.getContactsAsync({
-    fields: [
-      Contacts.Fields.Name,
-      Contacts.Fields.FirstName,
-      Contacts.Fields.LastName,
-      Contacts.Fields.PhoneNumbers,
-    ],
-  });
+  const details = await Contacts.Contact.getAllDetails([
+    Contacts.ContactField.FULL_NAME,
+    Contacts.ContactField.GIVEN_NAME,
+    Contacts.ContactField.FAMILY_NAME,
+    Contacts.ContactField.PHONES,
+  ]);
 
-  const entries = extractValidContactEntries(data);
+  const entries = extractValidContactEntries(details);
   cachedEntries = entries;
   return { permissionGranted: true, entries };
 }

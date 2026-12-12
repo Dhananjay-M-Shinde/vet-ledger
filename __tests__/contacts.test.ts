@@ -72,4 +72,34 @@ describe('lib/contacts', () => {
     expect(filterContactEntries(sample, '98220').map((e) => e.name)).toEqual(['Suresh Gaikwad']);
     expect(filterContactEntries(sample, '+91 98500').map((e) => e.name)).toEqual(['Anil Pawar']);
   });
+
+  test('supports Expo 58 Contact.getAllDetails fullName/givenName/phones payload shape', () => {
+    const entries = extractValidContactEntries([
+      {
+        fullName: 'Vikram Shinde',
+        phones: [{ id: 'p1', label: 'mobile', number: '+91 97654 32109' }],
+      },
+      {
+        fullName: null,
+        givenName: 'Kiran',
+        familyName: 'Jadhav',
+        phones: [{ id: 'p2', label: 'home', number: '09765432108' }],
+      },
+    ]);
+
+    expect(entries).toEqual([
+      {
+        key: 'row-1-9765432108-0',
+        name: 'Kiran Jadhav',
+        mobile: '9765432108',
+        label: 'home',
+      },
+      {
+        key: 'row-0-9765432109-0',
+        name: 'Vikram Shinde',
+        mobile: '9765432109',
+        label: 'mobile',
+      },
+    ]);
+  });
 });

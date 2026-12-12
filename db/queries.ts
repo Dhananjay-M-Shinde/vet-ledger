@@ -526,10 +526,10 @@ export function searchOwners(
 }
 
 function queryVisitSummaries(
-  database: AppDatabase,
-  extraWhere?: SQL,
-  limit?: number
-): VisitSearchRow[] {
+    database: AppDatabase,
+    extraWhere?: SQL,
+    limit?: number
+  ): VisitSearchRow[] {
   const visitPaid = database.$with('visit_paid').as(
     database
       .select({

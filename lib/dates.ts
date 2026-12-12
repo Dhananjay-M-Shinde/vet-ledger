@@ -78,6 +78,20 @@ export function nowEpochMs(): number {
 }
 
 /**
+ * Formats an epoch ms timestamp as "YYYY-MM-DD HH:MM IST" in India Standard Time.
+ */
+export function formatISTDateTime(ms: number): string {
+  if (!Number.isFinite(ms)) {
+    throw new Error(`Invalid epoch ms: ${ms}`);
+  }
+  const istDate = new Date(ms + IST_OFFSET_MS);
+  const datePart = toISTDateString(ms);
+  const hours = istDate.getUTCHours().toString().padStart(2, '0');
+  const minutes = istDate.getUTCMinutes().toString().padStart(2, '0');
+  return `${datePart} ${hours}:${minutes} IST`;
+}
+
+/**
  * Validates a YYYY-MM-DD calendar date string.
  */
 export function isValidDateString(value: string): boolean {

@@ -9,8 +9,11 @@ import {
   type ReportSummary,
   type VisitSearchRow,
 } from '../db/queries';
+import { useAuth } from '../lib/auth';
 import { todayIST } from '../lib/dates';
 import { formatINR } from '../lib/money';
+import { getDisplayUsername } from '../lib/supabase';
+import { useSync } from '../lib/syncContext';
 import { COLORS } from '../lib/theme';
 
 interface HomeSnapshot {
@@ -31,6 +34,8 @@ function loadHomeSnapshot(): HomeSnapshot {
 export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { loading: authLoading, user } = useAuth();
+  const { pendingCount, syncing, backupNow } = useSync();
   const { savedAt, deletedAt, ownerName } = useLocalSearchParams<{
     savedAt?: string;
     deletedAt?: string;
@@ -77,6 +82,80 @@ export default function HomeScreen() {
           { paddingBottom: Math.max(insets.bottom, 16) + 28 },
         ]}
       >
+        {/* Auth / Backup Status Banner */}
+        {!authLoading && !user ? (
+          <Surface style={styles.authWarnBanner} elevation={1}>
+            <Pressable
+              onPress={() => router.push('/settings')}
+              style={({ pressed }) => [styles.authBannerPress, pressed && styles.pressed]}
+            >
+              <View style={styles.authBannerTextWrap}>
+                <Text variant="labelLarge" style={styles.authWarnTitle}>
+                  Not signed in
+                </Text>
+                <Text variant="bodySmall" style={styles.authBannerSub}>
+                  {pendingCount > 0
+                    ? `${pendingCount} ${pendingCount === 1 ? 'entry' : 'entries'} waiting to back up • Tap to sign in`
+                    : 'Tap to sign in for automatic cloud backup'}
+                </Text>
+              </View>
+              <Text style={styles.authActionText}>Sign In</Text>
+            </Pressable>
+          </Surface>
+        ) : !authLoading && user ? (
+          <Surface
+            style={
+              pendingCount > 0 && !syncing
+                ? styles.authWarnBanner
+                : styles.backupClearBanner
+            }
+            elevation={1}
+          >
+            <View style={styles.backupChipRow}>
+              <Pressable
+                onPress={() => router.push('/settings')}
+                style={({ pressed }) => [styles.backupChipMain, pressed && styles.pressed]}
+              >
+                <Text
+                  variant="labelLarge"
+                  style={
+                    pendingCount > 0 && !syncing
+                      ? styles.authWarnTitle
+                      : styles.authOkTitle
+                  }
+                >
+                  {syncing
+                    ? 'Backing up...'
+                    : pendingCount === 0
+                      ? 'All data backed up'
+                      : `${pendingCount} ${pendingCount === 1 ? 'entry' : 'entries'} waiting to back up`}
+                </Text>
+                <Text variant="bodySmall" style={styles.authBannerSub}>
+                  Signed in as {getDisplayUsername(user.email)}
+                </Text>
+              </Pressable>
+
+              {pendingCount > 0 && !syncing ? (
+                <Pressable
+                  onPress={() => {
+                    void backupNow();
+                  }}
+                  style={({ pressed }) => [styles.backupNowChip, pressed && styles.pressed]}
+                >
+                  <Text style={styles.authActionText}>Back up</Text>
+                </Pressable>
+              ) : (
+                <Pressable
+                  onPress={() => router.push('/settings')}
+                  style={({ pressed }) => [styles.backupNowChip, pressed && styles.pressed]}
+                >
+                  <Text style={styles.authActionText}>Settings</Text>
+                </Pressable>
+              )}
+            </View>
+          </Surface>
+        ) : null}
+
         {/* Total Pending Card */}
         <Surface
           style={[
@@ -272,6 +351,70 @@ const styles = StyleSheet.create({
   },
   content: {
     padding: 16,
+  },
+  authWarnBanner: {
+    backgroundColor: COLORS.warningBg,
+    borderColor: COLORS.warningBorder,
+    borderWidth: 1.5,
+    borderRadius: 12,
+    marginBottom: 14,
+  },
+  backupClearBanner: {
+    backgroundColor: COLORS.successBg,
+    borderColor: COLORS.successBorder,
+    borderWidth: 1.5,
+    borderRadius: 12,
+    marginBottom: 14,
+  },
+  backupChipRow: {
+    minHeight: 54,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  backupChipMain: {
+    flex: 1,
+    paddingLeft: 14,
+    paddingVertical: 10,
+  },
+  backupNowChip: {
+    minHeight: 48,
+    paddingHorizontal: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  authBannerPress: {
+    minHeight: 54,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  authBannerTextWrap: {
+    flex: 1,
+  },
+  authWarnTitle: {
+    color: COLORS.warningText,
+    fontWeight: '700',
+  },
+  authOkTitle: {
+    color: COLORS.successText,
+    fontWeight: '700',
+  },
+  authBannerSub: {
+    color: COLORS.textMuted,
+    marginTop: 2,
+  },
+  authActionText: {
+    color: COLORS.primary,
+    fontWeight: '700',
+    fontSize: 14,
+  },
+  pressed: {
+    opacity: 0.75,
   },
   pendingCard: {
     borderRadius: 14,

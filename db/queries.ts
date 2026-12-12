@@ -1,5 +1,5 @@
 import type { SQL } from 'drizzle-orm';
-import { and, asc, desc, eq, gte, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { isValidDateString, nowEpochMs, todayIST } from '../lib/dates';
 import { generateUUID } from '../lib/uuid';
@@ -7,6 +7,25 @@ import * as schema from './schema';
 import { owners, payments, visits, type Owner, type Payment, type Visit } from './schema';
 
 export type AppDatabase = BaseSQLiteDatabase<'sync', any, typeof schema>;
+
+type DbWriteListener = () => void;
+const dbWriteListeners = new Set<DbWriteListener>();
+
+/**
+ * Registers a listener invoked after local SQLite mutations (used by sync and UI status).
+ */
+export function subscribeToDbWrites(listener: DbWriteListener): () => void {
+  dbWriteListeners.add(listener);
+  return () => {
+    dbWriteListeners.delete(listener);
+  };
+}
+
+function notifyDbWrite(): void {
+  for (const listener of dbWriteListeners) {
+    listener();
+  }
+}
 
 function getDefaultDb(): AppDatabase {
   // Lazy require keeps unit tests decoupled from native expo-sqlite initialization.
@@ -141,7 +160,7 @@ export function createVisit(
   const treatment = input.treatment?.trim() || null;
   const paymentNote = input.paymentNote?.trim() || null;
 
-  return database.transaction((tx) => {
+  const result = database.transaction((tx) => {
     const now = nowEpochMs();
     const ownerId = findOrCreateActiveOwner(tx, {
       ownerName,
@@ -189,6 +208,9 @@ export function createVisit(
 
     return { visitId, ownerId, paymentId };
   });
+
+  notifyDbWrite();
+  return result;
 }
 
 export interface AddPaymentInput {
@@ -220,7 +242,7 @@ export function addPayment(
 
   const note = input.note?.trim() || null;
 
-  return database.transaction((tx) => {
+  const result = database.transaction((tx) => {
     const visit = tx
       .select()
       .from(visits)
@@ -268,6 +290,9 @@ export function addPayment(
       pendingAfter: pending - input.amount,
     };
   });
+
+  notifyDbWrite();
+  return result;
 }
 
 export interface VisitWithTotals {
@@ -749,7 +774,7 @@ export function updateVisit(
       throw new Error('Total fee cannot be less than already received amount');
     }
 
-    const now = nowEpochMs();
+    const now = Math.max(nowEpochMs(), existing.updated_at + 1, (existing.synced_at ?? 0) + 1);
     const ownerId = findOrCreateActiveOwner(tx, {
       ownerName,
       mobile: normalizedMobile,
@@ -772,6 +797,8 @@ export function updateVisit(
       .where(and(eq(visits.id, input.visitId), eq(visits.deleted, 0)))
       .run();
   });
+
+  notifyDbWrite();
 }
 
 /**
@@ -782,9 +809,13 @@ export function softDeleteVisit(
   visitId: string,
   database: AppDatabase = getDefaultDb()
 ): boolean {
-  return database.transaction((tx) => {
+  const deleted = database.transaction((tx) => {
     const existing = tx
-      .select({ id: visits.id })
+      .select({
+        id: visits.id,
+        updated_at: visits.updated_at,
+        synced_at: visits.synced_at,
+      })
       .from(visits)
       .where(and(eq(visits.id, visitId), eq(visits.deleted, 0)))
       .get();
@@ -793,7 +824,25 @@ export function softDeleteVisit(
       return false;
     }
 
-    const now = nowEpochMs();
+    const activePayments = tx
+      .select({
+        updated_at: payments.updated_at,
+        synced_at: payments.synced_at,
+      })
+      .from(payments)
+      .where(and(eq(payments.visit_id, visitId), eq(payments.deleted, 0)))
+      .all();
+
+    const maxChildTs = activePayments.reduce(
+      (max, p) => Math.max(max, p.updated_at, p.synced_at ?? 0),
+      0
+    );
+    const now = Math.max(
+      nowEpochMs(),
+      existing.updated_at + 1,
+      (existing.synced_at ?? 0) + 1,
+      maxChildTs + 1
+    );
     tx.update(visits)
       .set({ deleted: 1, updated_at: now })
       .where(and(eq(visits.id, visitId), eq(visits.deleted, 0)))
@@ -806,6 +855,11 @@ export function softDeleteVisit(
 
     return true;
   });
+
+  if (deleted) {
+    notifyDbWrite();
+  }
+  return deleted;
 }
 
 /**
@@ -815,9 +869,13 @@ export function softDeletePayment(
   paymentId: string,
   database: AppDatabase = getDefaultDb()
 ): boolean {
-  return database.transaction((tx) => {
+  const deleted = database.transaction((tx) => {
     const existing = tx
-      .select({ id: payments.id })
+      .select({
+        id: payments.id,
+        updated_at: payments.updated_at,
+        synced_at: payments.synced_at,
+      })
       .from(payments)
       .where(and(eq(payments.id, paymentId), eq(payments.deleted, 0)))
       .get();
@@ -826,7 +884,7 @@ export function softDeletePayment(
       return false;
     }
 
-    const now = nowEpochMs();
+    const now = Math.max(nowEpochMs(), existing.updated_at + 1, (existing.synced_at ?? 0) + 1);
     tx.update(payments)
       .set({ deleted: 1, updated_at: now })
       .where(and(eq(payments.id, paymentId), eq(payments.deleted, 0)))
@@ -834,4 +892,126 @@ export function softDeletePayment(
 
     return true;
   });
+
+  if (deleted) {
+    notifyDbWrite();
+  }
+  return deleted;
+}
+
+/**
+ * Returns true if any row (active or soft-deleted) exists in owners, visits, or payments.
+ */
+export function hasLocalData(database: AppDatabase = getDefaultDb()): boolean {
+  const anyOwner = database.select({ id: owners.id }).from(owners).limit(1).get();
+  if (anyOwner) {
+    return true;
+  }
+  const anyVisit = database.select({ id: visits.id }).from(visits).limit(1).get();
+  if (anyVisit) {
+    return true;
+  }
+  const anyPayment = database.select({ id: payments.id }).from(payments).limit(1).get();
+  return Boolean(anyPayment);
+}
+
+export type SyncTableName = 'owners' | 'visits' | 'payments';
+
+export interface PendingSyncRows {
+  owners: Owner[];
+  visits: Visit[];
+  payments: Payment[];
+}
+
+function needsUploadCondition(table: typeof owners | typeof visits | typeof payments): SQL {
+  return or(isNull(table.synced_at), sql`${table.updated_at} > ${table.synced_at}`)!;
+}
+
+/**
+ * Returns the total number of local rows (across owners, visits, payments)
+ * that have never been synced or were modified after their last sync.
+ */
+export function getPendingSyncCount(database: AppDatabase = getDefaultDb()): number {
+  const ownerCount = Number(
+    database
+      .select({ count: sql<number>`COUNT(*)` })
+      .from(owners)
+      .where(needsUploadCondition(owners))
+      .get()?.count ?? 0
+  );
+  const visitCount = Number(
+    database
+      .select({ count: sql<number>`COUNT(*)` })
+      .from(visits)
+      .where(needsUploadCondition(visits))
+      .get()?.count ?? 0
+  );
+  const paymentCount = Number(
+    database
+      .select({ count: sql<number>`COUNT(*)` })
+      .from(payments)
+      .where(needsUploadCondition(payments))
+      .get()?.count ?? 0
+  );
+
+  return ownerCount + visitCount + paymentCount;
+}
+
+/**
+ * Fetches all rows needing upload (synced_at IS NULL OR updated_at > synced_at),
+ * including soft-deleted rows, up to cutoffMs.
+ */
+export function getPendingSyncRows(
+  cutoffMs: number,
+  database: AppDatabase = getDefaultDb()
+): PendingSyncRows {
+  return {
+    owners: database
+      .select()
+      .from(owners)
+      .where(and(needsUploadCondition(owners), lte(owners.updated_at, cutoffMs)))
+      .orderBy(asc(owners.updated_at))
+      .all(),
+    visits: database
+      .select()
+      .from(visits)
+      .where(and(needsUploadCondition(visits), lte(visits.updated_at, cutoffMs)))
+      .orderBy(asc(visits.updated_at))
+      .all(),
+    payments: database
+      .select()
+      .from(payments)
+      .where(and(needsUploadCondition(payments), lte(payments.updated_at, cutoffMs)))
+      .orderBy(asc(payments.updated_at))
+      .all(),
+  };
+}
+
+/**
+ * Marks successfully uploaded rows with synced_at = syncedAt, guarded by updated_at <= cutoffMs
+ * so edits made while the network call was in flight still re-sync on the next pass.
+ */
+export function markRowsSynced(
+  tableName: SyncTableName,
+  ids: string[],
+  syncedAt: number,
+  cutoffMs: number,
+  database: AppDatabase = getDefaultDb()
+): void {
+  if (ids.length === 0) {
+    return;
+  }
+
+  const tableMap = {
+    owners,
+    visits,
+    payments,
+  } as const;
+
+  const table = tableMap[tableName];
+  database
+    .update(table)
+    .set({ synced_at: syncedAt })
+    .where(and(inArray(table.id, ids), lte(table.updated_at, cutoffMs)))
+    .run();
 }

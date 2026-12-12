@@ -1,0 +1,315 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/sql-js';
+import initSqlJs, { type Database as SqlJsNativeDatabase } from 'sql.js';
+import migrations from '../db/migrations/migrations';
+import {
+  addPayment,
+  createVisit,
+  getPendingSyncCount,
+  markRowsSynced,
+  softDeleteVisit,
+  type AppDatabase,
+} from '../db/queries';
+import * as schema from '../db/schema';
+import { owners, payments, visits } from '../db/schema';
+import { rupeesToPaise } from '../lib/money';
+import { computeBackoffMs, pushBackup } from '../lib/sync';
+
+jest.mock('expo-crypto', () => ({
+  randomUUID: () => globalThis.crypto.randomUUID(),
+}));
+
+jest.mock('expo-sqlite/kv-store', () => ({
+  __esModule: true,
+  default: {
+    getItemAsync: jest.fn(async () => null),
+    setItemAsync: jest.fn(async () => undefined),
+  },
+}));
+
+type CloudStore = {
+  owners: Map<string, Record<string, any>>;
+  visits: Map<string, Record<string, any>>;
+  payments: Map<string, Record<string, any>>;
+};
+
+function createFakeSupabase(options?: {
+  signedIn?: boolean;
+  failTable?: 'owners' | 'visits' | 'payments';
+}) {
+  const store: CloudStore = {
+    owners: new Map(),
+    visits: new Map(),
+    payments: new Map(),
+  };
+  const upsertLog: Array<{ table: string; ids: string[] }> = [];
+  const signedIn = options?.signedIn ?? true;
+
+  const client = {
+    auth: {
+      getSession: async () => ({
+        data: {
+          session: signedIn ? { user: { id: 'vet-1', email: 'satyajeet@vetledger.app' } } : null,
+        },
+        error: null,
+      }),
+    },
+    from: (tableName: keyof CloudStore) => ({
+      select: (_cols: string) => ({
+        in: async (_col: string, ids: string[]) => {
+          const rows = ids
+            .map((id) => store[tableName].get(id))
+            .filter(Boolean)
+            .map((r) => ({ id: r!.id, updated_at: r!.updated_at }));
+          return { data: rows, error: null };
+        },
+      }),
+      upsert: async (rows: Array<Record<string, any>>) => {
+        if (options?.failTable === tableName) {
+          return { error: { message: `Simulated ${tableName} network failure` } };
+        }
+        upsertLog.push({ table: tableName, ids: rows.map((r) => r.id) });
+        for (const row of rows) {
+          store[tableName].set(row.id, { ...row });
+        }
+        return { error: null };
+      },
+    }),
+  } as unknown as SupabaseClient;
+
+  return { client, store, upsertLog };
+}
+
+let sqlModule: Awaited<ReturnType<typeof initSqlJs>>;
+let sqlite: SqlJsNativeDatabase;
+let db: AppDatabase;
+
+beforeAll(async () => {
+  sqlModule = await initSqlJs();
+});
+
+beforeEach(() => {
+  sqlite = new sqlModule.Database();
+  sqlite.run('PRAGMA foreign_keys = ON;');
+  for (const entry of migrations.journal.entries) {
+    const key = `m${entry.idx.toString().padStart(4, '0')}` as keyof typeof migrations.migrations;
+    const sqlText = migrations.migrations[key];
+    for (const statement of sqlText.split('--> statement-breakpoint')) {
+      const trimmed = statement.trim();
+      if (trimmed) {
+        sqlite.run(trimmed);
+      }
+    }
+  }
+  db = drizzle(sqlite, { schema });
+});
+
+afterEach(() => {
+  sqlite.close();
+});
+
+describe('lib/sync pushBackup', () => {
+  test('uploads owners -> visits -> payments in order and sets synced_at', async () => {
+    const v1 = createVisit(
+      {
+        ownerName: 'Ramesh Patil',
+        mobile: '9876543210',
+        village: 'Baramati',
+        visitDate: '2026-12-10',
+        disease: 'Mastitis',
+        totalFee: rupeesToPaise(1000),
+        received: rupeesToPaise(400),
+      },
+      db
+    );
+    addPayment({ visitId: v1.visitId, amount: rupeesToPaise(200), paymentDate: '2026-12-11' }, db);
+
+    // 1 owner + 1 visit + 2 payments = 4 rows pending
+    expect(getPendingSyncCount(db)).toBe(4);
+
+    const { client, store, upsertLog } = createFakeSupabase();
+    let clock = Date.now() + 10_000;
+    const result = await pushBackup({
+      supabase: client,
+      database: db,
+      now: () => ++clock,
+      persistLastBackup: false,
+    });
+
+    expect(result.status).toBe('synced');
+    expect(result.uploadedCount).toBe(4);
+    expect(result.remainingCount).toBe(0);
+    expect(getPendingSyncCount(db)).toBe(0);
+    expect(upsertLog.map((entry) => entry.table)).toEqual(['owners', 'visits', 'payments']);
+    expect(store.owners.size).toBe(1);
+    expect(store.visits.size).toBe(1);
+    expect(store.payments.size).toBe(2);
+
+    // Subsequent push with no changes is a noop
+    const noopResult = await pushBackup({
+      supabase: client,
+      database: db,
+      now: () => ++clock,
+      persistLastBackup: false,
+    });
+    expect(noopResult.status).toBe('noop');
+    expect(noopResult.uploadedCount).toBe(0);
+
+    // Soft-deleting the visit marks visit + 2 payments as updated_at > synced_at (3 rows)
+    softDeleteVisit(v1.visitId, db);
+    expect(getPendingSyncCount(db)).toBe(3);
+
+    clock = Date.now() + 20_000;
+    const deletePush = await pushBackup({
+      supabase: client,
+      database: db,
+      now: () => ++clock,
+      persistLastBackup: false,
+    });
+    expect(deletePush.status).toBe('synced');
+    expect(deletePush.uploadedCount).toBe(3);
+    expect(store.visits.get(v1.visitId)?.deleted).toBe(1);
+  });
+
+  test('does not overwrite cloud row when cloud updated_at is newer or equal', async () => {
+    const v1 = createVisit(
+      {
+        ownerName: 'Suresh Kale',
+        mobile: '9822001122',
+        visitDate: '2026-12-10',
+        disease: 'Fever',
+        totalFee: rupeesToPaise(800),
+      },
+      db
+    );
+
+    const { client, store, upsertLog } = createFakeSupabase();
+    const localVisit = db.select().from(visits).where(eq(visits.id, v1.visitId)).get()!;
+    // Pre-populate cloud with a newer updated_at for the visit
+    store.visits.set(v1.visitId, {
+      ...localVisit,
+      disease: 'Cloud Newer Diagnosis',
+      updated_at: localVisit.updated_at + 5000,
+    });
+
+    let clock = Date.now() + 10_000;
+    const result = await pushBackup({
+      supabase: client,
+      database: db,
+      now: () => ++clock,
+      persistLastBackup: false,
+    });
+
+    expect(result.status).toBe('synced');
+    // Only the owner should have been upserted; visit was skipped because cloud was newer
+    expect(upsertLog.map((e) => e.table)).toEqual(['owners']);
+    expect(store.visits.get(v1.visitId)?.disease).toBe('Cloud Newer Diagnosis');
+    expect(getPendingSyncCount(db)).toBe(0);
+  });
+
+  test('retains unsynced state on network error and supports batching', async () => {
+    const v1 = createVisit(
+      {
+        ownerName: 'Owner 1',
+        mobile: '9000000001',
+        visitDate: '2026-12-10',
+        disease: 'D1',
+        totalFee: rupeesToPaise(500),
+        received: rupeesToPaise(100),
+      },
+      db
+    );
+    createVisit(
+      {
+        ownerName: 'Owner 2',
+        mobile: '9000000002',
+        visitDate: '2026-12-10',
+        disease: 'D2',
+        totalFee: rupeesToPaise(600),
+      },
+      db
+    );
+    createVisit(
+      {
+        ownerName: 'Owner 3',
+        mobile: '9000000003',
+        visitDate: '2026-12-10',
+        disease: 'D3',
+        totalFee: rupeesToPaise(700),
+      },
+      db
+    );
+
+    // 3 owners + 3 visits + 1 payment = 7 pending rows
+    expect(getPendingSyncCount(db)).toBe(7);
+
+    // Fail on visits -> owners succeed, visits & payments stay pending
+    const failing = createFakeSupabase({ failTable: 'visits' });
+    let clock = Date.now() + 10_000;
+    const errResult = await pushBackup({
+      supabase: failing.client,
+      database: db,
+      now: () => ++clock,
+      batchSize: 2,
+      persistLastBackup: false,
+    });
+
+    expect(errResult.status).toBe('error');
+    expect(errResult.remainingCount).toBe(4); // 3 visits + 1 payment left
+
+    // Now succeed with batchSize = 2
+    const recovery = createFakeSupabase();
+    const okResult = await pushBackup({
+      supabase: recovery.client,
+      database: db,
+      now: () => ++clock,
+      batchSize: 2,
+      persistLastBackup: false,
+    });
+
+    expect(okResult.status).toBe('synced');
+    expect(okResult.remainingCount).toBe(0);
+
+    // Verify markRowsSynced respects cutoffMs (does not mark rows edited after cutoffMs)
+    const ownerRow = db.select().from(owners).where(eq(owners.id, v1.ownerId)).get()!;
+    const latestTs = Math.max(ownerRow.updated_at, ownerRow.synced_at ?? 0);
+    db.update(owners)
+      .set({ updated_at: latestTs + 500 })
+      .where(eq(owners.id, v1.ownerId))
+      .run();
+    markRowsSynced('owners', [v1.ownerId], latestTs + 100, latestTs, db);
+    expect(getPendingSyncCount(db)).toBe(1);
+    expect(db.select().from(payments).all()).toHaveLength(1);
+  });
+
+  test('computeBackoffMs increases exponentially and caps at 60s', () => {
+    expect(computeBackoffMs(1)).toBe(2000);
+    expect(computeBackoffMs(2)).toBe(4000);
+    expect(computeBackoffMs(3)).toBe(8000);
+    expect(computeBackoffMs(10)).toBe(60000);
+  });
+
+  test('skips push when signed out', async () => {
+    createVisit(
+      {
+        ownerName: 'Offline Vet',
+        mobile: '9111122222',
+        visitDate: '2026-12-10',
+        disease: 'Checkup',
+        totalFee: rupeesToPaise(300),
+      },
+      db
+    );
+
+    const { client } = createFakeSupabase({ signedIn: false });
+    const res = await pushBackup({
+      supabase: client,
+      database: db,
+      persistLastBackup: false,
+    });
+    expect(res.status).toBe('skipped');
+    expect(res.remainingCount).toBe(2);
+  });
+});

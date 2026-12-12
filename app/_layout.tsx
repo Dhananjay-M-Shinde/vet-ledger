@@ -1,12 +1,59 @@
 import { useMigrations } from 'drizzle-orm/expo-sqlite/migrator';
-import { Stack } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { PaperProvider } from 'react-native-paper';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { db } from '../db/client';
 import migrations from '../db/migrations/migrations';
+import { AuthProvider } from '../lib/auth';
+import { SyncProvider } from '../lib/syncContext';
 import { COLORS, appTheme } from '../lib/theme';
+
+function RootStack() {
+  const router = useRouter();
+
+  return (
+    <Stack
+      screenOptions={{
+        headerStyle: { backgroundColor: COLORS.primary },
+        headerTintColor: '#FFFFFF',
+        headerTitleStyle: { fontWeight: '700' },
+        contentStyle: { backgroundColor: COLORS.background },
+      }}
+    >
+      <Stack.Screen
+        name="index"
+        options={{
+          title: 'Vet Ledger',
+          headerRight: () => (
+            <Pressable
+              onPress={() => router.push('/settings')}
+              style={({ pressed }) => ({
+                minHeight: 40,
+                paddingHorizontal: 10,
+                justifyContent: 'center',
+                opacity: pressed ? 0.7 : 1,
+              })}
+            >
+              <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 15 }}>
+                Settings
+              </Text>
+            </Pressable>
+          ),
+        }}
+      />
+      <Stack.Screen name="add-visit" options={{ title: 'Add Visit' }} />
+      <Stack.Screen name="pending" options={{ title: 'Pending Dues' }} />
+      <Stack.Screen name="reports" options={{ title: 'Reports' }} />
+      <Stack.Screen name="search" options={{ title: 'Search' }} />
+      <Stack.Screen name="settings" options={{ title: 'Settings' }} />
+      <Stack.Screen name="owner/[id]" options={{ title: 'Owner Ledger' }} />
+      <Stack.Screen name="visit/[id]" options={{ title: 'Visit Detail' }} />
+      <Stack.Screen name="visit/edit/[id]" options={{ title: 'Edit Visit' }} />
+    </Stack>
+  );
+}
 
 export default function RootLayout() {
   const { success, error } = useMigrations(db, migrations);
@@ -36,24 +83,12 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <PaperProvider theme={appTheme}>
-        <StatusBar style="light" />
-        <Stack
-          screenOptions={{
-            headerStyle: { backgroundColor: COLORS.primary },
-            headerTintColor: '#FFFFFF',
-            headerTitleStyle: { fontWeight: '700' },
-            contentStyle: { backgroundColor: COLORS.background },
-          }}
-        >
-          <Stack.Screen name="index" options={{ title: 'Vet Ledger' }} />
-          <Stack.Screen name="add-visit" options={{ title: 'Add Visit' }} />
-          <Stack.Screen name="pending" options={{ title: 'Pending Dues' }} />
-          <Stack.Screen name="reports" options={{ title: 'Reports' }} />
-          <Stack.Screen name="search" options={{ title: 'Search' }} />
-          <Stack.Screen name="owner/[id]" options={{ title: 'Owner Ledger' }} />
-          <Stack.Screen name="visit/[id]" options={{ title: 'Visit Detail' }} />
-          <Stack.Screen name="visit/edit/[id]" options={{ title: 'Edit Visit' }} />
-        </Stack>
+        <AuthProvider>
+          <SyncProvider>
+            <StatusBar style="light" />
+            <RootStack />
+          </SyncProvider>
+        </AuthProvider>
       </PaperProvider>
     </SafeAreaProvider>
   );

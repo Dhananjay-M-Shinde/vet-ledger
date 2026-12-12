@@ -1,5 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 import {
+  formatISTDateTime,
   getReportPresetRange,
   isValidDateString,
   offsetISTDateString,
@@ -106,5 +107,10 @@ describe('lib/dates', () => {
     expect(isValidDateString('2026-02-29')).toBe(false);
     expect(isValidDateString('2026-13-01')).toBe(false);
     expect(isValidDateString('12-12-2026')).toBe(false);
+  });
+
+  test('formatISTDateTime formats epoch ms in IST', () => {
+    // 2026-12-12 18:45 UTC -> 2026-12-13 00:15 IST
+    expect(formatISTDateTime(Date.UTC(2026, 11, 12, 18, 45, 0))).toBe('2026-12-13 00:15 IST');
   });
 });

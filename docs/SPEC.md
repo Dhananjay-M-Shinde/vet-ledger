@@ -11,7 +11,7 @@ Android app for a veterinary doctor (Satyajeet) to record farm visits, fees and 
 - Pending dues list with Call button
 - Reports (day, month, custom range)
 - Search
-- Google login, automatic backup to cloud, restore on a new phone
+- Account login (Supabase Email/Password for provisioned vets), automatic backup to cloud, restore on a new phone
 - Backup status indicator
 
 **Not in Phase 1:** WhatsApp receipts, PIN lock, Excel export, Marathi/Hindi, multi-device live sync, multi-user roles, subscriptions.
@@ -22,7 +22,7 @@ Android app for a veterinary doctor (Satyajeet) to record farm visits, fees and 
 - expo-sqlite + Drizzle ORM (local source of truth)
 - React Hook Form + Zod
 - React Native Paper
-- Supabase (Postgres, Auth with Google, Row Level Security)
+- Supabase (Postgres, Auth with admin-provisioned Email/Password accounts, Row Level Security)
 - EAS Build (development build needed; Expo Go is not enough)
 
 ## 3. Core rules
@@ -85,10 +85,16 @@ Unique index on `mobile` (where deleted = 0). Entering an existing mobile reuses
 
 Mirror the three tables with the same columns, plus `vet_id uuid not null default auth.uid()`. Use `uuid` for ids, `bigint` for paise and epoch columns. The local app does not store `vet_id`; it is added by Supabase on insert.
 
+Also maintain a cloud-only `vets` mapping table (`id uuid primary key references auth.users(id) on delete cascade`, `username text unique not null`, `full_name text not null`, `created_at timestamptz not null default now()`) for the admin-provisioned users (`satyajeet`, `dhananjay`, `sagar`) with RLS enabled (`id = auth.uid()`).
+
 ```sql
+alter table vets enable row level security;
 alter table owners enable row level security;
 alter table visits enable row level security;
 alter table payments enable row level security;
+
+create policy "own profile" on vets
+  for select using (id = auth.uid());
 
 create policy "own rows" on owners
   for all using (vet_id = auth.uid()) with check (vet_id = auth.uid());
@@ -114,7 +120,7 @@ Add an index on `(vet_id, updated_at)` for each table.
 - "All data backed up" when no rows need upload.
 - "N entries waiting to back up" when some do.
 - "Last backed up: <date time>" always visible in Settings.
-- "Not signed in" warning if no Google login yet (the app works, but a banner nudges him to sign in).
+- "Not signed in" warning if not signed in yet (the app works, but a banner nudges him to sign in).
 
 ## 7. Screens
 
@@ -155,7 +161,7 @@ Fields in order: Date (default today), Owner (autocomplete by name or mobile; se
 - One box searching owner name, mobile, village, disease, with results as visit rows
 
 ### Settings
-- Google sign-in/out
+- Account sign-in/out (username or email + password)
 - Backup status, "Back up now", last backup time
 - App version
 

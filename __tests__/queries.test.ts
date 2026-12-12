@@ -9,6 +9,7 @@ import {
   getOwnerLedger,
   getReport,
   getVisitWithTotals,
+  hasLocalData,
   listPendingByOwner,
   listRecentVisits,
   listVisitsInRange,
@@ -625,5 +626,25 @@ describe('db/queries', () => {
     expect(report.pending).toBe(rupeesToPaise(1000)); // v1 is 0, v2 is 1000
 
     expect(() => listVisitsInRange('2026-12-12', '2026-12-10', db)).toThrow();
+  });
+
+  test('hasLocalData detects empty vs populated database including soft-deleted rows', () => {
+    expect(hasLocalData(db)).toBe(false);
+
+    const created = createVisit(
+      {
+        ownerName: 'Local Vet Check',
+        mobile: '9800000099',
+        visitDate: '2026-12-12',
+        disease: 'Checkup',
+        totalFee: rupeesToPaise(200),
+      },
+      db
+    );
+    expect(hasLocalData(db)).toBe(true);
+
+    softDeleteVisit(created.visitId, db);
+    // Soft-deleted rows still count as local data for restore/account-switch checks
+    expect(hasLocalData(db)).toBe(true);
   });
 });

@@ -1,4 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
+import { formatIndianMobile, getOwnerInitials } from '../lib/ownerDisplay';
 import { ownerFormSchema, tryParseLivestockCount } from '../lib/ownerSchema';
 
 describe('ownerFormSchema', () => {
@@ -35,5 +36,12 @@ describe('ownerFormSchema', () => {
       expect(fields).toContain('mobile');
       expect(fields).toContain('livestockCount');
     }
+  });
+
+  test('ownerDisplay helpers format initials and 10-digit Indian mobile numbers', () => {
+    expect(getOwnerInitials('Ramesh Patil')).toBe('RP');
+    expect(getOwnerInitials('Satyajeet')).toBe('SA');
+    expect(getOwnerInitials('   ')).toBe('?');
+    expect(formatIndianMobile('9876543210')).toBe('98765 43210');
   });
 });

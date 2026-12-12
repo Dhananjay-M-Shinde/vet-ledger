@@ -1,11 +1,12 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Snackbar, Surface, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddPaymentDialog } from '../../components/AddPaymentDialog';
 import { getOwnerLedger, type OwnerLedger, type VisitSearchRow } from '../../db/queries';
 import { formatINR } from '../../lib/money';
+import { formatIndianMobile, getOwnerInitials } from '../../lib/ownerDisplay';
 import { openPhoneDialer } from '../../lib/phone';
 import { COLORS } from '../../lib/theme';
 
@@ -35,6 +36,11 @@ export default function OwnerLedgerScreen() {
     }, [reload])
   );
 
+  const pendingVisitsCount = useMemo(
+    () => (ledger ? ledger.visits.filter((visit) => visit.pending > 0).length : 0),
+    [ledger]
+  );
+
   if (!ledger) {
     return (
       <View style={styles.empty}>
@@ -48,9 +54,20 @@ export default function OwnerLedgerScreen() {
     );
   }
 
-  const { owner, visits, totalVisits, totalLivestock, totalBilled, totalPaid, totalPending } =
-    ledger;
+  const {
+    owner,
+    visits,
+    totalVisits,
+    totalLivestock,
+    totalBilled,
+    totalPaid,
+    totalPending,
+  } = ledger;
+
   const hasPending = totalPending > 0;
+  const initials = getOwnerInitials(owner.name);
+  const collectionPercent =
+    totalBilled > 0 ? Math.min(100, Math.round((totalPaid / totalBilled) * 100)) : 0;
 
   const handleCall = async () => {
     const launched = await openPhoneDialer(owner.mobile);
@@ -68,112 +85,58 @@ export default function OwnerLedgerScreen() {
           { paddingBottom: Math.max(insets.bottom, 16) + 28 },
         ]}
       >
-        {/* Owner Profile & Totals Card */}
-        <Surface style={styles.card} elevation={1}>
-          <View style={styles.ownerHeader}>
-            <View style={styles.ownerHeaderInfo}>
+        {/* Profile Hero Card */}
+        <Surface style={styles.heroCard} elevation={1}>
+          <View style={styles.profileRow}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>{initials}</Text>
+            </View>
+
+            <View style={styles.profileInfo}>
               <Text variant="headlineSmall" style={styles.ownerName}>
                 {owner.name}
               </Text>
-              <Text variant="bodyMedium" style={styles.ownerMeta}>
-                {owner.mobile}
-                {owner.village ? ` • ${owner.village}` : ''}
+              <Text variant="bodyLarge" style={styles.ownerMobile}>
+                {formatIndianMobile(owner.mobile)}
               </Text>
-            </View>
-
-            <View style={styles.headerActions}>
-              <Pressable
-                onPress={() =>
-                  router.push({
-                    pathname: '/owner/edit/[id]',
-                    params: { id: owner.id },
-                  })
-                }
-                style={({ pressed }) => [
-                  styles.editButton,
-                  pressed && styles.pressed,
-                ]}
-                accessibilityLabel={`Edit ${owner.name}`}
-              >
-                <Text style={styles.editButtonText}>Edit</Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  void handleCall();
-                }}
-                style={({ pressed }) => [
-                  styles.callButton,
-                  pressed && styles.pressed,
-                ]}
-                accessibilityLabel={`Call ${owner.name}`}
-              >
-                <Text style={styles.callButtonText}>Call</Text>
-              </Pressable>
+              <View style={styles.metaChipsRow}>
+                <View style={styles.metaChip}>
+                  <Text style={styles.metaChipText}>
+                    {owner.village ? owner.village : 'No village set'}
+                  </Text>
+                </View>
+                <View style={[styles.metaChip, styles.livestockChip]}>
+                  <Text style={styles.livestockChipText}>
+                    {totalLivestock} livestock
+                  </Text>
+                </View>
+              </View>
             </View>
           </View>
 
-          <View
-            style={[
-              styles.pendingBanner,
-              hasPending ? styles.pendingWarn : styles.pendingClear,
-            ]}
-          >
-            <View>
-              <Text variant="labelLarge" style={styles.pendingLabel}>
-                Total Pending
-              </Text>
-              <Text variant="bodySmall" style={styles.pendingSub}>
-                {hasPending ? 'Across all visits' : 'All dues settled'}
-              </Text>
-            </View>
-            <Text
-              variant="headlineSmall"
-              style={[
-                styles.pendingValue,
-                hasPending ? styles.pendingText : styles.paidText,
-              ]}
+          <View style={styles.actionRow}>
+            <Pressable
+              onPress={() => {
+                void handleCall();
+              }}
+              style={({ pressed }) => [styles.callButton, pressed && styles.pressed]}
+              accessibilityLabel={`Call ${owner.name}`}
             >
-              {formatINR(totalPending)}
-            </Text>
-          </View>
+              <Text style={styles.callButtonText}>Call Owner</Text>
+            </Pressable>
 
-          <View style={styles.totalsRow}>
-            <View style={styles.totalBox}>
-              <Text variant="bodySmall" style={styles.totalLabel}>
-                Total Visits
-              </Text>
-              <Text variant="titleMedium" style={styles.totalValue}>
-                {totalVisits}
-              </Text>
-            </View>
-            <View style={styles.totalBox}>
-              <Text variant="bodySmall" style={styles.totalLabel}>
-                Total Livestock
-              </Text>
-              <Text variant="titleMedium" style={styles.totalValue}>
-                {totalLivestock}
-              </Text>
-            </View>
-          </View>
-
-          <View style={[styles.totalsRow, styles.totalsRowSecond]}>
-            <View style={styles.totalBox}>
-              <Text variant="bodySmall" style={styles.totalLabel}>
-                Total Money
-              </Text>
-              <Text variant="titleMedium" style={styles.totalValue}>
-                {formatINR(totalBilled)}
-              </Text>
-            </View>
-            <View style={styles.totalBox}>
-              <Text variant="bodySmall" style={styles.totalLabel}>
-                Total Received
-              </Text>
-              <Text variant="titleMedium" style={[styles.totalValue, styles.paidText]}>
-                {formatINR(totalPaid)}
-              </Text>
-            </View>
+            <Pressable
+              onPress={() =>
+                router.push({
+                  pathname: '/owner/edit/[id]',
+                  params: { id: owner.id },
+                })
+              }
+              style={({ pressed }) => [styles.editButton, pressed && styles.pressed]}
+              accessibilityLabel={`Edit ${owner.name}`}
+            >
+              <Text style={styles.editButtonText}>Edit Profile</Text>
+            </Pressable>
           </View>
 
           <Button
@@ -196,20 +159,127 @@ export default function OwnerLedgerScreen() {
           </Button>
         </Surface>
 
-        {/* All Visits */}
-        <Text variant="titleSmall" style={styles.sectionHeading}>
-          Visits ({visits.length})
-        </Text>
+        {/* Financial & Livestock Summary Card */}
+        <Surface style={styles.card} elevation={1}>
+          <Text variant="labelLarge" style={styles.cardSectionTitle}>
+            Account Summary
+          </Text>
+
+          <View
+            style={[
+              styles.pendingBanner,
+              hasPending ? styles.pendingWarn : styles.pendingClear,
+            ]}
+          >
+            <View style={styles.pendingTopRow}>
+              <View style={styles.pendingTextGroup}>
+                <Text variant="labelLarge" style={styles.pendingLabel}>
+                  Total Pending
+                </Text>
+                <Text variant="bodySmall" style={styles.pendingSub}>
+                  {hasPending
+                    ? `${pendingVisitsCount} ${pendingVisitsCount === 1 ? 'visit' : 'visits'} with dues`
+                    : totalVisits > 0
+                      ? 'All dues settled'
+                      : 'No visits recorded yet'}
+                </Text>
+              </View>
+              <Text
+                variant="headlineSmall"
+                style={[
+                  styles.pendingValue,
+                  hasPending ? styles.pendingText : styles.paidText,
+                ]}
+              >
+                {formatINR(totalPending)}
+              </Text>
+            </View>
+
+            {totalBilled > 0 ? (
+              <View style={styles.progressSection}>
+                <View style={styles.progressTrack}>
+                  <View
+                    style={[
+                      styles.progressFill,
+                      hasPending ? styles.progressFillPartial : styles.progressFillFull,
+                      { width: `${collectionPercent}%` },
+                    ]}
+                  />
+                </View>
+                <Text variant="bodySmall" style={styles.progressCaption}>
+                  {collectionPercent}% collected ({formatINR(totalPaid)} of {formatINR(totalBilled)})
+                </Text>
+              </View>
+            ) : null}
+          </View>
+
+          <View style={styles.statsGrid}>
+            <View style={styles.statTile}>
+              <Text variant="bodySmall" style={styles.statLabel}>
+                Total Visits
+              </Text>
+              <Text variant="titleLarge" style={styles.statValue}>
+                {totalVisits}
+              </Text>
+            </View>
+
+            <View style={styles.statTile}>
+              <Text variant="bodySmall" style={styles.statLabel}>
+                Total Livestock
+              </Text>
+              <Text variant="titleLarge" style={[styles.statValue, styles.primaryText]}>
+                {totalLivestock}
+              </Text>
+            </View>
+
+            <View style={styles.statTile}>
+              <Text variant="bodySmall" style={styles.statLabel}>
+                Total Money
+              </Text>
+              <Text variant="titleMedium" style={styles.statValue}>
+                {formatINR(totalBilled)}
+              </Text>
+            </View>
+
+            <View style={styles.statTile}>
+              <Text variant="bodySmall" style={styles.statLabel}>
+                Total Received
+              </Text>
+              <Text variant="titleMedium" style={[styles.statValue, styles.paidText]}>
+                {formatINR(totalPaid)}
+              </Text>
+            </View>
+          </View>
+        </Surface>
+
+        {/* Visit History */}
+        <View style={styles.sectionHeaderRow}>
+          <Text variant="titleSmall" style={styles.sectionHeading}>
+            Visit History
+          </Text>
+          <View style={styles.countBadge}>
+            <Text style={styles.countBadgeText}>
+              {visits.length} {visits.length === 1 ? 'visit' : 'visits'}
+            </Text>
+          </View>
+        </View>
 
         {visits.length === 0 ? (
-          <Surface style={styles.card} elevation={1}>
+          <Surface style={styles.emptyVisitsCard} elevation={1}>
+            <Text variant="titleSmall" style={styles.emptyVisitsTitle}>
+              No visits recorded yet
+            </Text>
             <Text variant="bodyMedium" style={styles.noVisitsText}>
-              No visits recorded for this owner.
+              Tap + Add Visit above to record this owner's first treatment and fee.
             </Text>
           </Surface>
         ) : (
           visits.map((visit) => {
             const isPaid = visit.pending === 0;
+            const animalSummary = visit.animalType
+              ? `${visit.animalType} (${visit.animalCount})`
+              : `${visit.animalCount} animal${visit.animalCount === 1 ? '' : 's'}`;
+
             return (
               <Surface key={visit.visitId} style={styles.visitCard} elevation={1}>
                 <Pressable
@@ -228,28 +298,21 @@ export default function OwnerLedgerScreen() {
                     <Text variant="titleMedium" style={styles.visitDisease}>
                       {visit.disease}
                     </Text>
-                    <Text variant="bodySmall" style={styles.visitDate}>
-                      {visit.visitDate}
-                    </Text>
+                    <View style={styles.datePill}>
+                      <Text variant="bodySmall" style={styles.visitDate}>
+                        {visit.visitDate}
+                      </Text>
+                    </View>
                   </View>
 
-                  {visit.location || visit.animalType ? (
-                    <Text variant="bodySmall" style={styles.visitSub}>
-                      {[
-                        visit.animalType
-                          ? `${visit.animalType} (${visit.animalCount})`
-                          : `${visit.animalCount} animal${visit.animalCount === 1 ? '' : 's'}`,
-                        visit.location,
-                      ]
-                        .filter(Boolean)
-                        .join(' • ')}
-                    </Text>
-                  ) : null}
+                  <Text variant="bodySmall" style={styles.visitSub}>
+                    {[animalSummary, visit.location].filter(Boolean).join(' • ')}
+                  </Text>
 
                   <View style={styles.visitMoneyRow}>
                     <View style={styles.moneyCol}>
                       <Text variant="bodySmall" style={styles.moneyLabel}>
-                        Total
+                        Total Fee
                       </Text>
                       <Text variant="titleSmall" style={styles.moneyValue}>
                         {formatINR(visit.totalFee)}
@@ -257,7 +320,7 @@ export default function OwnerLedgerScreen() {
                     </View>
                     <View style={styles.moneyCol}>
                       <Text variant="bodySmall" style={styles.moneyLabel}>
-                        Paid
+                        Received
                       </Text>
                       <Text variant="titleSmall" style={[styles.moneyValue, styles.paidText]}>
                         {formatINR(visit.paid)}
@@ -265,7 +328,7 @@ export default function OwnerLedgerScreen() {
                     </View>
                     <View style={styles.moneyColRight}>
                       <Text variant="bodySmall" style={styles.moneyLabel}>
-                        Pending
+                        Status
                       </Text>
                       <Text
                         variant="titleSmall"
@@ -274,7 +337,7 @@ export default function OwnerLedgerScreen() {
                           isPaid ? styles.paidText : styles.pendingText,
                         ]}
                       >
-                        {formatINR(visit.pending)}
+                        {isPaid ? 'Paid' : `Due ${formatINR(visit.pending)}`}
                       </Text>
                     </View>
                   </View>
@@ -346,79 +409,152 @@ const styles = StyleSheet.create({
   emptyText: {
     color: COLORS.text,
   },
-  card: {
+  heroCard: {
     backgroundColor: COLORS.surface,
-    borderRadius: 14,
+    borderRadius: 16,
     padding: 16,
-    marginBottom: 16,
+    marginBottom: 14,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  ownerHeader: {
+  profileRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    marginBottom: 14,
+    alignItems: 'flex-start',
+    gap: 14,
   },
-  ownerHeaderInfo: {
+  avatar: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    backgroundColor: COLORS.primaryLight,
+    borderWidth: 1.5,
+    borderColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: {
+    color: '#134E4A',
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  profileInfo: {
     flex: 1,
   },
   ownerName: {
     color: COLORS.text,
-    fontWeight: '700',
+    fontWeight: '800',
   },
-  ownerMeta: {
+  ownerMobile: {
     color: COLORS.textMuted,
+    fontWeight: '600',
     marginTop: 2,
   },
-  headerActions: {
+  metaChipsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
+    marginTop: 8,
   },
-  editButton: {
-    minHeight: 48,
-    minWidth: 64,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
+  metaChip: {
     backgroundColor: COLORS.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
-  editButtonText: {
-    color: COLORS.text,
+  metaChipText: {
+    color: COLORS.textMuted,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  livestockChip: {
+    backgroundColor: COLORS.primaryLight,
+    borderColor: COLORS.primary,
+  },
+  livestockChipText: {
+    color: '#134E4A',
+    fontSize: 12,
     fontWeight: '700',
-    fontSize: 15,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 16,
   },
   callButton: {
+    flex: 1,
     minHeight: 48,
-    minWidth: 68,
-    paddingHorizontal: 14,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1.5,
     borderColor: COLORS.primary,
     backgroundColor: COLORS.primaryLight,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  pressed: {
-    opacity: 0.75,
+    paddingHorizontal: 12,
   },
   callButtonText: {
     color: '#134E4A',
     fontWeight: '700',
     fontSize: 15,
   },
+  editButton: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  editButtonText: {
+    color: COLORS.text,
+    fontWeight: '700',
+    fontSize: 15,
+  },
+  pressed: {
+    opacity: 0.75,
+  },
+  addVisitBtn: {
+    marginTop: 10,
+    borderRadius: 12,
+  },
+  addVisitBtnContent: {
+    minHeight: 50,
+  },
+  addVisitBtnLabel: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  card: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  cardSectionTitle: {
+    color: COLORS.text,
+    fontWeight: '700',
+    marginBottom: 10,
+  },
   pendingBanner: {
     borderRadius: 12,
     borderWidth: 1.5,
     padding: 14,
     marginBottom: 12,
+  },
+  pendingTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
+  },
+  pendingTextGroup: {
+    flex: 1,
   },
   pendingWarn: {
     backgroundColor: COLORS.warningBg,
@@ -434,9 +570,10 @@ const styles = StyleSheet.create({
   },
   pendingSub: {
     color: COLORS.textMuted,
+    marginTop: 2,
   },
   pendingValue: {
-    fontWeight: '700',
+    fontWeight: '800',
   },
   pendingText: {
     color: COLORS.warningText,
@@ -444,45 +581,91 @@ const styles = StyleSheet.create({
   paidText: {
     color: COLORS.successText,
   },
-  totalsRow: {
+  primaryText: {
+    color: COLORS.primary,
+  },
+  progressSection: {
+    marginTop: 12,
+  },
+  progressTrack: {
+    height: 7,
+    borderRadius: 999,
+    backgroundColor: 'rgba(15, 23, 42, 0.1)',
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 999,
+  },
+  progressFillPartial: {
+    backgroundColor: COLORS.warningBorder,
+  },
+  progressFillFull: {
+    backgroundColor: COLORS.successBorder,
+  },
+  progressCaption: {
+    color: COLORS.textMuted,
+    marginTop: 6,
+    fontWeight: '600',
+  },
+  statsGrid: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
   },
-  totalsRowSecond: {
-    marginTop: 10,
-  },
-  addVisitBtn: {
-    marginTop: 14,
-    borderRadius: 12,
-  },
-  addVisitBtnContent: {
-    minHeight: 48,
-  },
-  addVisitBtnLabel: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  totalBox: {
-    flex: 1,
+  statTile: {
+    flexBasis: '47%',
+    flexGrow: 1,
     backgroundColor: COLORS.surfaceMuted,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: COLORS.border,
     padding: 12,
   },
-  totalLabel: {
+  statLabel: {
     color: COLORS.textMuted,
     marginBottom: 4,
+    fontWeight: '600',
   },
-  totalValue: {
+  statValue: {
     color: COLORS.text,
-    fontWeight: '700',
+    fontWeight: '800',
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
   },
   sectionHeading: {
     color: COLORS.text,
     fontWeight: '700',
-    fontSize: 15,
-    marginBottom: 10,
+    fontSize: 16,
+  },
+  countBadge: {
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  countBadgeText: {
+    color: COLORS.textMuted,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  emptyVisitsCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 14,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  emptyVisitsTitle: {
+    color: COLORS.text,
+    fontWeight: '700',
+    marginBottom: 4,
   },
   noVisitsText: {
     color: COLORS.textMuted,
@@ -512,13 +695,22 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     flex: 1,
   },
+  datePill: {
+    backgroundColor: COLORS.surfaceMuted,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
   visitDate: {
     color: COLORS.textMuted,
-    fontWeight: '600',
+    fontWeight: '700',
+    fontSize: 12,
   },
   visitSub: {
     color: COLORS.textMuted,
-    marginTop: 4,
+    marginTop: 6,
   },
   visitMoneyRow: {
     flexDirection: 'row',

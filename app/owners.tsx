@@ -5,6 +5,7 @@ import { Button, Searchbar, Surface, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { listOwners, type OwnerDirectoryRow } from '../db/queries';
 import { formatINR } from '../lib/money';
+import { formatIndianMobile, getOwnerInitials } from '../lib/ownerDisplay';
 import { COLORS } from '../lib/theme';
 
 export default function OwnersScreen() {
@@ -82,12 +83,16 @@ export default function OwnersScreen() {
                 }
                 style={({ pressed }) => [styles.ownerPress, pressed && styles.pressed]}
               >
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarText}>{getOwnerInitials(item.name)}</Text>
+                </View>
+
                 <View style={styles.ownerMain}>
                   <Text variant="titleMedium" style={styles.ownerName}>
                     {item.name}
                   </Text>
                   <Text variant="bodyMedium" style={styles.ownerMeta}>
-                    {item.mobile}
+                    {formatIndianMobile(item.mobile)}
                     {item.village ? ` • ${item.village}` : ''}
                   </Text>
                   <Text variant="bodySmall" style={styles.ownerStatsLine}>
@@ -186,6 +191,21 @@ const styles = StyleSheet.create({
   },
   pressed: {
     backgroundColor: COLORS.surfaceMuted,
+  },
+  avatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: COLORS.primaryLight,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: {
+    color: '#134E4A',
+    fontSize: 15,
+    fontWeight: '800',
   },
   ownerMain: {
     flex: 1,

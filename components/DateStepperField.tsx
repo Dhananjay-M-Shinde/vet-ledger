@@ -3,6 +3,7 @@ import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { Button, Surface, Text } from 'react-native-paper';
 import {
   buildCalendarMonthCells,
+  getMarathiWeekday,
   isValidDateString,
   offsetISTDateString,
   shiftDateString,
@@ -32,6 +33,7 @@ export interface DateStepperFieldProps {
   value: string;
   onChange: (nextDate: string) => void;
   showTodayYesterday?: boolean;
+  showSteppers?: boolean;
 }
 
 function parseYearMonth(dateStr: string, fallback: string): { year: number; monthIndex: number } {
@@ -45,10 +47,12 @@ export function DateStepperField({
   value,
   onChange,
   showTodayYesterday = true,
+  showSteppers = false,
 }: DateStepperFieldProps) {
   const today = todayIST();
   const yesterday = offsetISTDateString(-1);
   const effectiveDate = isValidDateString(value) ? value : today;
+  const marathiDay = getMarathiWeekday(effectiveDate);
 
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [viewMonth, setViewMonth] = useState(() => parseYearMonth(value, today));
@@ -108,34 +112,45 @@ export function DateStepperField({
       ) : null}
 
       <View style={styles.stepperRow}>
-        <Pressable
-          onPress={() => onChange(shiftDateString(effectiveDate, -1))}
-          style={({ pressed }) => [styles.stepBtn, pressed && styles.pressed]}
-          accessibilityLabel="Previous day"
-        >
-          <Text style={styles.stepBtnText}>-1d</Text>
-        </Pressable>
+        {showSteppers ? (
+          <Pressable
+            onPress={() => onChange(shiftDateString(effectiveDate, -1))}
+            style={({ pressed }) => [styles.stepBtn, pressed && styles.pressed]}
+            accessibilityLabel="Previous day"
+          >
+            <Text style={styles.stepBtnText}>-1d</Text>
+          </Pressable>
+        ) : null}
 
         <Pressable
           onPress={openCalendar}
           style={({ pressed }) => [styles.dateButton, pressed && styles.pressed]}
           accessibilityLabel="Open calendar date picker"
         >
-          <Text variant="titleMedium" style={styles.dateButtonText}>
-            {effectiveDate}
-          </Text>
+          <View style={styles.dateButtonMainRow}>
+            <Text variant="titleMedium" style={styles.dateButtonText}>
+              {effectiveDate}
+            </Text>
+            {marathiDay ? (
+              <View style={styles.marathiDayBadge}>
+                <Text style={styles.marathiDayText}>{marathiDay}</Text>
+              </View>
+            ) : null}
+          </View>
           <Text variant="bodySmall" style={styles.dateHintText}>
-            Tap calendar
+            Tap to pick from calendar
           </Text>
         </Pressable>
 
-        <Pressable
-          onPress={() => onChange(shiftDateString(effectiveDate, 1))}
-          style={({ pressed }) => [styles.stepBtn, pressed && styles.pressed]}
-          accessibilityLabel="Next day"
-        >
-          <Text style={styles.stepBtnText}>+1d</Text>
-        </Pressable>
+        {showSteppers ? (
+          <Pressable
+            onPress={() => onChange(shiftDateString(effectiveDate, 1))}
+            style={({ pressed }) => [styles.stepBtn, pressed && styles.pressed]}
+            accessibilityLabel="Next day"
+          >
+            <Text style={styles.stepBtnText}>+1d</Text>
+          </Pressable>
+        ) : null}
       </View>
 
       <Modal
@@ -290,24 +305,41 @@ const styles = StyleSheet.create({
   },
   dateButton: {
     flex: 1,
-    minHeight: 48,
+    minHeight: 50,
     borderRadius: 10,
     borderWidth: 1.5,
     borderColor: COLORS.primary,
     backgroundColor: COLORS.surface,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  dateButtonMainRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   dateButtonText: {
     color: COLORS.text,
+    fontWeight: '700',
+  },
+  marathiDayBadge: {
+    backgroundColor: COLORS.primaryLight,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 2,
+  },
+  marathiDayText: {
+    color: '#134E4A',
+    fontSize: 12,
     fontWeight: '700',
   },
   dateHintText: {
     color: COLORS.primary,
     fontSize: 11,
     fontWeight: '600',
+    marginTop: 2,
   },
   pressed: {
     opacity: 0.75,

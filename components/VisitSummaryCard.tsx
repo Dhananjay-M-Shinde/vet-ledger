@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Surface, Text } from 'react-native-paper';
 import type { VisitSearchRow } from '../db/queries';
+import { formatDateWithMarathiDay } from '../lib/dates';
 import { formatINR } from '../lib/money';
 import { COLORS } from '../lib/theme';
 import { AnimalAvatar } from './Avatars';
@@ -27,7 +28,7 @@ export function VisitSummaryCard({ visit, onPress }: VisitSummaryCardProps) {
               {visit.ownerName}
             </Text>
             <Text variant="bodySmall" style={styles.meta}>
-              {visit.visitDate} • {visit.disease}
+              {formatDateWithMarathiDay(visit.visitDate)} • {visit.disease}
               {place ? ` • ${place}` : ''}
             </Text>
           </View>

@@ -1,5 +1,5 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Snackbar, Surface, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,11 +7,15 @@ import { AddPaymentDialog } from '../../components/AddPaymentDialog';
 import { AnimalAvatar, PersonAvatar } from '../../components/Avatars';
 import { CollectOwnerPaymentDialog } from '../../components/CollectOwnerPaymentDialog';
 import { getOwnerLedger, type OwnerLedger, type VisitSearchRow } from '../../db/queries';
+import { formatDateWithMarathiDay } from '../../lib/dates';
 import { formatINR } from '../../lib/money';
 import { formatIndianMobile } from '../../lib/ownerDisplay';
 import { openPhoneDialer } from '../../lib/phone';
 import { sendDueReminder } from '../../lib/reminders';
 import { COLORS } from '../../lib/theme';
+
+const INITIAL_VISIBLE_VISITS = 5;
+const LOAD_MORE_STEP = 10;
 
 export default function OwnerLedgerScreen() {
   const router = useRouter();
@@ -25,6 +29,11 @@ export default function OwnerLedgerScreen() {
     useState<VisitSearchRow | null>(null);
   const [collectPaymentOpen, setCollectPaymentOpen] = useState(false);
   const [snackbarMessage, setSnackbarMessage] = useState<string | null>(null);
+  const [visibleVisitsLimit, setVisibleVisitsLimit] = useState(INITIAL_VISIBLE_VISITS);
+
+  useEffect(() => {
+    setVisibleVisitsLimit(INITIAL_VISIBLE_VISITS);
+  }, [id]);
 
   const reload = useCallback(() => {
     if (!id) {
@@ -312,92 +321,114 @@ export default function OwnerLedgerScreen() {
             </Text>
           </Surface>
         ) : (
-          visits.map((visit) => {
-            const isPaid = visit.pending === 0;
-            const animalSummary = visit.animalType
-              ? `${visit.animalType} (${visit.animalCount})`
-              : `${visit.animalCount} animal${visit.animalCount === 1 ? '' : 's'}`;
+          <View>
+            {visits.slice(0, visibleVisitsLimit).map((visit) => {
+              const isPaid = visit.pending === 0;
+              const animalSummary = visit.animalType
+                ? `${visit.animalType} (${visit.animalCount})`
+                : `${visit.animalCount} animal${visit.animalCount === 1 ? '' : 's'}`;
 
-            return (
-              <Surface key={visit.visitId} style={styles.visitCard} elevation={1}>
-                <Pressable
-                  onPress={() =>
-                    router.push({
-                      pathname: '/visit/[id]',
-                      params: { id: visit.visitId },
-                    })
-                  }
-                  style={({ pressed }) => [
-                    styles.visitBody,
-                    pressed && styles.visitBodyPressed,
-                  ]}
-                >
-                  <View style={styles.visitTopRow}>
-                    <AnimalAvatar animalType={visit.animalType} size={36} />
-                    <Text variant="titleMedium" style={styles.visitDisease}>
-                      {visit.disease}
+              return (
+                <Surface key={visit.visitId} style={styles.visitCard} elevation={1}>
+                  <Pressable
+                    onPress={() =>
+                      router.push({
+                        pathname: '/visit/[id]',
+                        params: { id: visit.visitId },
+                      })
+                    }
+                    style={({ pressed }) => [
+                      styles.visitBody,
+                      pressed && styles.visitBodyPressed,
+                    ]}
+                  >
+                    <View style={styles.visitTopRow}>
+                      <AnimalAvatar animalType={visit.animalType} size={36} />
+                      <Text variant="titleMedium" style={styles.visitDisease}>
+                        {visit.disease}
+                      </Text>
+                      <View style={styles.datePill}>
+                        <Text variant="bodySmall" style={styles.visitDate}>
+                          {formatDateWithMarathiDay(visit.visitDate)}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <Text variant="bodySmall" style={styles.visitSub}>
+                      {[animalSummary, visit.location].filter(Boolean).join(' • ')}
                     </Text>
-                    <View style={styles.datePill}>
-                      <Text variant="bodySmall" style={styles.visitDate}>
-                        {visit.visitDate}
-                      </Text>
-                    </View>
-                  </View>
 
-                  <Text variant="bodySmall" style={styles.visitSub}>
-                    {[animalSummary, visit.location].filter(Boolean).join(' • ')}
-                  </Text>
+                    <View style={styles.visitMoneyRow}>
+                      <View style={styles.moneyCol}>
+                        <Text variant="bodySmall" style={styles.moneyLabel}>
+                          Total Fee
+                        </Text>
+                        <Text variant="titleSmall" style={styles.moneyValue}>
+                          {formatINR(visit.totalFee)}
+                        </Text>
+                      </View>
+                      <View style={styles.moneyCol}>
+                        <Text variant="bodySmall" style={styles.moneyLabel}>
+                          Received
+                        </Text>
+                        <Text variant="titleSmall" style={[styles.moneyValue, styles.paidText]}>
+                          {formatINR(visit.paid)}
+                        </Text>
+                      </View>
+                      <View style={styles.moneyColRight}>
+                        <Text variant="bodySmall" style={styles.moneyLabel}>
+                          Status
+                        </Text>
+                        <Text
+                          variant="titleSmall"
+                          style={[
+                            styles.moneyValue,
+                            isPaid ? styles.paidText : styles.pendingText,
+                          ]}
+                        >
+                          {isPaid ? 'Paid' : `Due ${formatINR(visit.pending)}`}
+                        </Text>
+                      </View>
+                    </View>
+                  </Pressable>
 
-                  <View style={styles.visitMoneyRow}>
-                    <View style={styles.moneyCol}>
-                      <Text variant="bodySmall" style={styles.moneyLabel}>
-                        Total Fee
-                      </Text>
-                      <Text variant="titleSmall" style={styles.moneyValue}>
-                        {formatINR(visit.totalFee)}
-                      </Text>
-                    </View>
-                    <View style={styles.moneyCol}>
-                      <Text variant="bodySmall" style={styles.moneyLabel}>
-                        Received
-                      </Text>
-                      <Text variant="titleSmall" style={[styles.moneyValue, styles.paidText]}>
-                        {formatINR(visit.paid)}
-                      </Text>
-                    </View>
-                    <View style={styles.moneyColRight}>
-                      <Text variant="bodySmall" style={styles.moneyLabel}>
-                        Status
-                      </Text>
-                      <Text
-                        variant="titleSmall"
-                        style={[
-                          styles.moneyValue,
-                          isPaid ? styles.paidText : styles.pendingText,
-                        ]}
+                  {!isPaid ? (
+                    <View style={styles.visitFooter}>
+                      <Button
+                        mode="contained-tonal"
+                        onPress={() => setSelectedVisitForPayment(visit)}
+                        contentStyle={styles.addPayBtnContent}
+                        labelStyle={styles.addPayBtnLabel}
+                        style={styles.addPayBtn}
                       >
-                        {isPaid ? 'Paid' : `Due ${formatINR(visit.pending)}`}
-                      </Text>
+                        + Add payment
+                      </Button>
                     </View>
-                  </View>
-                </Pressable>
+                  ) : null}
+                </Surface>
+              );
+            })}
 
-                {!isPaid ? (
-                  <View style={styles.visitFooter}>
-                    <Button
-                      mode="contained-tonal"
-                      onPress={() => setSelectedVisitForPayment(visit)}
-                      contentStyle={styles.addPayBtnContent}
-                      labelStyle={styles.addPayBtnLabel}
-                      style={styles.addPayBtn}
-                    >
-                      + Add payment
-                    </Button>
-                  </View>
-                ) : null}
-              </Surface>
-            );
-          })
+            {visits.length > visibleVisitsLimit ? (
+              <Button
+                mode="outlined"
+                onPress={() => setVisibleVisitsLimit((prev) => prev + LOAD_MORE_STEP)}
+                style={styles.loadMoreBtn}
+                contentStyle={styles.loadMoreBtnContent}
+                labelStyle={styles.loadMoreBtnLabel}
+              >
+                Show More Visits ({visits.length - visibleVisitsLimit} older)
+              </Button>
+            ) : visits.length > INITIAL_VISIBLE_VISITS ? (
+              <Button
+                mode="text"
+                onPress={() => setVisibleVisitsLimit(INITIAL_VISIBLE_VISITS)}
+                style={styles.loadMoreBtn}
+              >
+                Show Recent {INITIAL_VISIBLE_VISITS} Only
+              </Button>
+            ) : null}
+          </View>
         )}
       </ScrollView>
 
@@ -838,5 +869,16 @@ const styles = StyleSheet.create({
   addPayBtnLabel: {
     fontWeight: '700',
     fontSize: 15,
+  },
+  loadMoreBtn: {
+    marginTop: 4,
+    borderRadius: 12,
+  },
+  loadMoreBtnContent: {
+    minHeight: 48,
+  },
+  loadMoreBtnLabel: {
+    fontWeight: '700',
+    fontSize: 14,
   },
 });

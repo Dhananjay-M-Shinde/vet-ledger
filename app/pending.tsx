@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PersonAvatar } from '../components/Avatars';
 import { getOwnerLedger, listPendingByOwner, type OwnerPendingSummary } from '../db/queries';
 import { formatINR } from '../lib/money';
+import { formatIndianMobile } from '../lib/ownerDisplay';
 import { openPhoneDialer } from '../lib/phone';
 import { sendDueReminder } from '../lib/reminders';
 import { COLORS } from '../lib/theme';
@@ -126,7 +127,7 @@ export default function PendingScreen() {
                   {item.pendingVisitCount === 1 ? 'visit with dues' : 'visits with dues'}
                 </Text>
                 <Text variant="bodySmall" style={styles.ownerMobile}>
-                  {item.mobile}
+                  {formatIndianMobile(item.mobile)}
                 </Text>
               </Pressable>
 

@@ -1,7 +1,9 @@
 import { describe, expect, test } from '@jest/globals';
 import {
   buildCalendarMonthCells,
+  formatDateWithMarathiDay,
   formatISTDateTime,
+  getMarathiWeekday,
   getReportPresetRange,
   isValidDateString,
   offsetISTDateString,
@@ -122,5 +124,13 @@ describe('lib/dates', () => {
     expect(dec2026[1]).toEqual({ dateStr: null, dayNumber: null });
     expect(dec2026[2]).toEqual({ dateStr: '2026-12-01', dayNumber: 1 });
     expect(dec2026[32]).toEqual({ dateStr: '2026-12-31', dayNumber: 31 });
+  });
+
+  test('getMarathiWeekday and formatDateWithMarathiDay return Marathi day names', () => {
+    // 2026-12-13 is Sunday, 2026-12-14 is Monday
+    expect(getMarathiWeekday('2026-12-13')).toBe('रविवार');
+    expect(getMarathiWeekday('2026-12-14')).toBe('सोमवार');
+    expect(getMarathiWeekday('invalid')).toBe('');
+    expect(formatDateWithMarathiDay('2026-12-14')).toBe('2026-12-14 • सोमवार');
   });
 });

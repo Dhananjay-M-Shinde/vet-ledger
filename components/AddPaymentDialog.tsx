@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Button, Dialog, HelperText, Portal, Text, TextInput } from 'react-native-paper';
 import { addPayment } from '../db/queries';
-import { isValidDateString, offsetISTDateString, todayIST } from '../lib/dates';
+import { isValidDateString, todayIST } from '../lib/dates';
 import { formatINR, parseRupees } from '../lib/money';
 import { COLORS } from '../lib/theme';
+import { DateStepperField } from './DateStepperField';
 
 export interface AddPaymentDialogProps {
   visible: boolean;
@@ -21,10 +22,7 @@ export function AddPaymentDialog({
   onDismiss,
   onAdded,
 }: AddPaymentDialogProps) {
-  const today = todayIST();
-  const yesterday = offsetISTDateString(-1);
-
-  const [paymentDate, setPaymentDate] = useState(today);
+  const [paymentDate, setPaymentDate] = useState(todayIST);
   const [amountRaw, setAmountRaw] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -97,39 +95,13 @@ export function AddPaymentDialog({
             </Text>
           </View>
 
-          <View style={styles.pillRow}>
-            {[
-              { label: 'Today', value: today },
-              { label: 'Yesterday', value: yesterday },
-            ].map((item) => {
-              const active = paymentDate.trim() === item.value;
-              return (
-                <Pressable
-                  key={item.label}
-                  onPress={() => setPaymentDate(item.value)}
-                  style={({ pressed }) => [
-                    styles.pillButton,
-                    active && styles.pillButtonActive,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Text style={[styles.pillText, active && styles.pillTextActive]}>
-                    {item.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
+          <View style={styles.dateFieldWrap}>
+            <DateStepperField
+              label="Payment Date"
+              value={paymentDate}
+              onChange={setPaymentDate}
+            />
           </View>
-
-          <TextInput
-            label="Payment date (YYYY-MM-DD)"
-            value={paymentDate}
-            onChangeText={setPaymentDate}
-            mode="outlined"
-            autoCapitalize="none"
-            style={styles.input}
-            outlineStyle={styles.inputOutline}
-          />
 
           <View style={styles.amountRow}>
             <View style={styles.amountInputWrap}>
@@ -217,38 +189,11 @@ const styles = StyleSheet.create({
     color: COLORS.warningText,
     fontWeight: '700',
   },
-  pillRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 10,
-  },
-  pillButton: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    borderRadius: 22,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pillButtonActive: {
-    borderColor: COLORS.primary,
-    backgroundColor: COLORS.primaryLight,
-  },
-  pillText: {
-    fontWeight: '600',
-    color: COLORS.text,
-  },
-  pillTextActive: {
-    color: '#134E4A',
-    fontWeight: '700',
+  dateFieldWrap: {
+    marginBottom: 12,
   },
   pressed: {
     opacity: 0.75,
-  },
-  input: {
-    marginBottom: 10,
   },
   inputOutline: {
     borderRadius: 10,

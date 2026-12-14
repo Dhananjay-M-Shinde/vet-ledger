@@ -11,22 +11,11 @@ import {
   softDeleteVisit,
   type VisitWithTotals,
 } from '../../db/queries';
+import { formatDateWithMarathiDay } from '../../lib/dates';
 import { formatINR } from '../../lib/money';
+import { formatIndianMobile } from '../../lib/ownerDisplay';
 import { openPhoneDialer } from '../../lib/phone';
 import { COLORS } from '../../lib/theme';
-
-function DetailRow({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.detailRow}>
-      <Text variant="bodySmall" style={styles.detailLabel}>
-        {label}
-      </Text>
-      <Text variant="bodyLarge" style={styles.detailValue}>
-        {value}
-      </Text>
-    </View>
-  );
-}
 
 export default function VisitDetailScreen() {
   const router = useRouter();
@@ -152,6 +141,7 @@ export default function VisitDetailScreen() {
           </Text>
           <Button
             mode="text"
+            compact
             onPress={() =>
               router.push({
                 pathname: '/owner/[id]',
@@ -162,24 +152,15 @@ export default function VisitDetailScreen() {
             Owner Profile ›
           </Button>
         </View>
-        <View style={styles.avatarDetailRow}>
+
+        <View style={styles.ownerCompactRow}>
           <PersonAvatar variant="owner" size={40} />
-          <View style={styles.avatarDetailText}>
-            <Text variant="bodySmall" style={styles.detailLabel}>
-              Owner
-            </Text>
-            <Text variant="bodyLarge" style={styles.detailValue}>
+          <View style={styles.ownerCompactInfo}>
+            <Text variant="titleSmall" style={styles.detailValue}>
               {owner.name}
             </Text>
-          </View>
-        </View>
-        <View style={styles.mobileDetailRow}>
-          <View style={styles.mobileDetailInfo}>
             <Text variant="bodySmall" style={styles.detailLabel}>
-              Mobile
-            </Text>
-            <Text variant="bodyLarge" style={styles.detailValue}>
-              {owner.mobile}
+              {formatIndianMobile(owner.mobile)}
             </Text>
           </View>
           <Pressable
@@ -196,25 +177,60 @@ export default function VisitDetailScreen() {
             <Text style={styles.callBtnText}>Call</Text>
           </Pressable>
         </View>
-        {visit.location || owner.village ? (
-          <DetailRow label="Village / Location" value={visit.location ?? owner.village ?? ''} />
-        ) : null}
-        <DetailRow label="Visit Date" value={visit.visit_date} />
-        <View style={styles.avatarDetailRow}>
-          <AnimalAvatar animalType={visit.animal_type} size={36} />
-          <View style={styles.avatarDetailText}>
-            <Text variant="bodySmall" style={styles.detailLabel}>
+
+        <View style={styles.metaGrid}>
+          <View style={styles.metaCell}>
+            <Text variant="bodySmall" style={styles.metaCellLabel}>
+              Visit Date
+            </Text>
+            <Text variant="bodyMedium" style={styles.metaCellValue}>
+              {formatDateWithMarathiDay(visit.visit_date)}
+            </Text>
+          </View>
+
+          <View style={styles.metaCell}>
+            <Text variant="bodySmall" style={styles.metaCellLabel}>
+              Village
+            </Text>
+            <Text variant="bodyMedium" style={styles.metaCellValue}>
+              {visit.location ?? owner.village ?? '—'}
+            </Text>
+          </View>
+
+          <View style={styles.metaCell}>
+            <Text variant="bodySmall" style={styles.metaCellLabel}>
               Animal
             </Text>
-            <Text variant="bodyLarge" style={styles.detailValue}>
-              {visit.animal_type
-                ? `${visit.animal_type} (${visit.animal_count})`
-                : `${visit.animal_count} animal${visit.animal_count === 1 ? '' : 's'}`}
+            <View style={styles.animalCellRow}>
+              <AnimalAvatar animalType={visit.animal_type} size={24} />
+              <Text variant="bodyMedium" style={[styles.metaCellValue, styles.animalCellText]}>
+                {visit.animal_type
+                  ? `${visit.animal_type} (${visit.animal_count})`
+                  : `${visit.animal_count} animal${visit.animal_count === 1 ? '' : 's'}`}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.metaCell}>
+            <Text variant="bodySmall" style={styles.metaCellLabel}>
+              Disease
+            </Text>
+            <Text variant="bodyMedium" style={styles.metaCellValue}>
+              {visit.disease}
             </Text>
           </View>
         </View>
-        <DetailRow label="Disease" value={visit.disease} />
-        {visit.treatment ? <DetailRow label="Treatment / Notes" value={visit.treatment} /> : null}
+
+        {visit.treatment ? (
+          <View style={styles.treatmentBox}>
+            <Text variant="bodySmall" style={styles.metaCellLabel}>
+              Treatment / Notes
+            </Text>
+            <Text variant="bodyMedium" style={styles.treatmentText}>
+              {visit.treatment}
+            </Text>
+          </View>
+        ) : null}
       </Surface>
 
       {/* Payments Card */}
@@ -470,35 +486,67 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontSize: 15,
   },
-  detailRow: {
-    marginBottom: 10,
-  },
-  avatarDetailRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginBottom: 10,
-  },
-  avatarDetailText: {
-    flex: 1,
-  },
   detailLabel: {
     color: COLORS.textMuted,
-    marginBottom: 2,
   },
   detailValue: {
     color: COLORS.text,
-    fontWeight: '500',
+    fontWeight: '700',
   },
-  mobileDetailRow: {
+  ownerCompactRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    marginBottom: 10,
+    gap: 10,
+    paddingBottom: 12,
+    marginBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
   },
-  mobileDetailInfo: {
+  ownerCompactInfo: {
     flex: 1,
+  },
+  metaGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  metaCell: {
+    flexBasis: '48%',
+    flexGrow: 1,
+    backgroundColor: COLORS.surfaceMuted,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 10,
+  },
+  metaCellLabel: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+    fontWeight: '600',
+    marginBottom: 3,
+  },
+  metaCellValue: {
+    color: COLORS.text,
+    fontWeight: '700',
+  },
+  animalCellRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  animalCellText: {
+    flex: 1,
+  },
+  treatmentBox: {
+    marginTop: 8,
+    backgroundColor: COLORS.surfaceMuted,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 10,
+  },
+  treatmentText: {
+    color: COLORS.text,
   },
   callBtn: {
     minHeight: 44,

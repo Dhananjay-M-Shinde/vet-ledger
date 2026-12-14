@@ -338,10 +338,10 @@ export default function SettingsScreen() {
           </Text>
           <View style={styles.versionRow}>
             <Text variant="bodyMedium" style={styles.infoLabel}>
-              App Version
+              App
             </Text>
             <Text variant="titleSmall" style={styles.infoValue}>
-              {appVersion}
+              PashuMitra • v{appVersion}
             </Text>
           </View>
         </Surface>

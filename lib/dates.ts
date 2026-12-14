@@ -113,6 +113,36 @@ export function isValidDateString(value: string): boolean {
   );
 }
 
+const MARATHI_WEEKDAYS = [
+  'रविवार',
+  'सोमवार',
+  'मंगळवार',
+  'बुधवार',
+  'गुरुवार',
+  'शुक्रवार',
+  'शनिवार',
+] as const;
+
+/**
+ * Returns the Marathi weekday name (e.g. "सोमवार") for a valid YYYY-MM-DD date string.
+ */
+export function getMarathiWeekday(dateStr: string): string {
+  if (!isValidDateString(dateStr)) {
+    return '';
+  }
+  const [year, month, day] = dateStr.split('-').map(Number);
+  const utcDay = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return MARATHI_WEEKDAYS[utcDay] ?? '';
+}
+
+/**
+ * Formats YYYY-MM-DD alongside its Marathi weekday (e.g. "2026-12-14 • सोमवार").
+ */
+export function formatDateWithMarathiDay(dateStr: string): string {
+  const weekday = getMarathiWeekday(dateStr);
+  return weekday ? `${dateStr} • ${weekday}` : dateStr;
+}
+
 /**
  * Shifts a YYYY-MM-DD date string by `daysDelta` days safely in UTC without DST drift.
  */

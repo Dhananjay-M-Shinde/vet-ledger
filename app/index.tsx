@@ -1,5 +1,5 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Divider, Snackbar, Surface, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,7 +11,7 @@ import {
   type VisitSearchRow,
 } from '../db/queries';
 import { useAuth } from '../lib/auth';
-import { todayIST } from '../lib/dates';
+import { formatDateWithMarathiDay, todayIST } from '../lib/dates';
 import { formatINR } from '../lib/money';
 import { getDisplayUsername } from '../lib/supabase';
 import { useSync } from '../lib/syncContext';
@@ -44,6 +44,7 @@ export default function HomeScreen() {
   }>();
 
   const [snapshot, setSnapshot] = useState<HomeSnapshot>(() => loadHomeSnapshot());
+  const [recentFilter, setRecentFilter] = useState<'all' | 'unpaid'>('all');
   const [snackbarMessage, setSnackbarMessage] = useState<string | null>(null);
   const [showAddAnother, setShowAddAnother] = useState(false);
 
@@ -79,6 +80,13 @@ export default function HomeScreen() {
 
   const { report, recentVisits } = snapshot;
   const hasPending = report.pending > 0;
+  const displayedRecentVisits = useMemo(
+    () =>
+      recentFilter === 'unpaid'
+        ? recentVisits.filter((visit) => visit.pending > 0)
+        : recentVisits,
+    [recentVisits, recentFilter]
+  );
 
   return (
     <View style={styles.root}>
@@ -202,7 +210,7 @@ export default function HomeScreen() {
               Today
             </Text>
             <Text variant="bodySmall" style={styles.todayDate}>
-              {snapshot.today}
+              {formatDateWithMarathiDay(snapshot.today)}
             </Text>
           </View>
 
@@ -270,17 +278,51 @@ export default function HomeScreen() {
 
         {/* Recent Visits */}
         <Surface style={styles.card} elevation={1}>
-          <Text variant="titleSmall" style={styles.sectionTitle}>
-            Recent Visits
-          </Text>
+          <View style={styles.recentHeaderRow}>
+            <Text variant="titleSmall" style={styles.sectionTitleInline}>
+              Recent Visits
+            </Text>
+            <View style={styles.filterPillsRow}>
+              {(
+                [
+                  { key: 'all', label: 'All' },
+                  { key: 'unpaid', label: 'Unpaid' },
+                ] as const
+              ).map((item) => {
+                const active = recentFilter === item.key;
+                return (
+                  <Pressable
+                    key={item.key}
+                    onPress={() => setRecentFilter(item.key)}
+                    style={({ pressed }) => [
+                      styles.filterPill,
+                      active && styles.filterPillActive,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.filterPillText,
+                        active && styles.filterPillTextActive,
+                      ]}
+                    >
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
 
-          {recentVisits.length === 0 ? (
+          {displayedRecentVisits.length === 0 ? (
             <Text variant="bodyMedium" style={styles.emptyText}>
-              No visits recorded yet. Tap + Add Visit to record your first visit.
+              {recentFilter === 'unpaid' && recentVisits.length > 0
+                ? 'All recent visits are paid in full.'
+                : 'No visits recorded yet. Tap + Add Visit to record your first visit.'}
             </Text>
           ) : (
             <View>
-              {recentVisits.map((visit, index) => {
+              {displayedRecentVisits.map((visit, index) => {
                 const isVisitPaid = visit.pending === 0;
                 return (
                   <View key={visit.visitId}>
@@ -303,7 +345,7 @@ export default function HomeScreen() {
                           {visit.ownerName}
                         </Text>
                         <Text variant="bodySmall" style={styles.visitMeta}>
-                          {visit.visitDate} • {visit.disease}
+                          {formatDateWithMarathiDay(visit.visitDate)} • {visit.disease}
                           {visit.location || visit.ownerVillage
                             ? ` • ${visit.location ?? visit.ownerVillage}`
                             : ''}
@@ -494,6 +536,36 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     fontWeight: '700',
     fontSize: 15,
+  },
+  recentHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  filterPillsRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  filterPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surfaceMuted,
+  },
+  filterPillActive: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primaryLight,
+  },
+  filterPillText: {
+    color: COLORS.textMuted,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  filterPillTextActive: {
+    color: '#134E4A',
   },
   todayDate: {
     color: COLORS.textMuted,

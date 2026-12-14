@@ -106,6 +106,17 @@ async function main() {
   }
 
   const resetPasswords = process.argv.includes('--reset-passwords');
+  const userArg = process.argv.find((arg) => arg.startsWith('--user='));
+  const targetUsername = userArg ? userArg.slice('--user='.length).trim().toLowerCase() : null;
+  const targetVets = targetUsername
+    ? VETS.filter((vet) => vet.username === targetUsername)
+    : VETS;
+
+  if (targetUsername && targetVets.length === 0) {
+    console.error(`Unknown vet username "${targetUsername}". Valid values: ${VETS.map((v) => v.username).join(', ')}`);
+    process.exit(1);
+  }
+
   const supabase = createClient(supabaseUrl, secretKey, {
     auth: {
       autoRefreshToken: false,
@@ -132,7 +143,7 @@ async function main() {
 
   const rl = readline.createInterface({ input, output });
   try {
-    for (const vet of VETS) {
+    for (const vet of targetVets) {
       const email = `${vet.username}@${EMAIL_DOMAIN}`;
       let authUser = byEmail.get(email);
 

@@ -22,7 +22,7 @@ import { PersonAvatar } from '../components/Avatars';
 import { getPendingSyncCount } from '../db/queries';
 import { useAuth } from '../lib/auth';
 import { formatISTDateTime } from '../lib/dates';
-import { getDisplayUsername, PROVISIONED_USERNAMES } from '../lib/supabase';
+import { getDisplayUsername } from '../lib/supabase';
 import { useSync } from '../lib/syncContext';
 import { COLORS } from '../lib/theme';
 
@@ -184,34 +184,9 @@ export default function SettingsScreen() {
           ) : (
             <View>
               <Text variant="bodySmall" style={styles.helperText}>
-                Select your name or enter your username and password. Offline visits work even while
-                signed out.
+                Enter your username and password to sign in for cloud backup. Offline visits still
+                work while signed out.
               </Text>
-
-              <View style={styles.pillRow}>
-                {PROVISIONED_USERNAMES.map((name) => {
-                  const active = username.trim().toLowerCase() === name;
-                  const label = name.charAt(0).toUpperCase() + name.slice(1);
-                  return (
-                    <Pressable
-                      key={name}
-                      onPress={() => {
-                        setUsername(name);
-                        setAuthError(null);
-                      }}
-                      style={({ pressed }) => [
-                        styles.pillButton,
-                        active && styles.pillButtonActive,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <Text style={[styles.pillText, active && styles.pillTextActive]}>
-                        {label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
 
               <TextInput
                 label="Username or Email"
@@ -225,7 +200,7 @@ export default function SettingsScreen() {
                 mode="outlined"
                 autoCapitalize="none"
                 autoCorrect={false}
-                placeholder="e.g. satyajeet"
+                placeholder="Enter username or email"
                 style={styles.input}
                 outlineStyle={styles.inputOutline}
               />
@@ -506,37 +481,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.errorBorder,
     borderRadius: 10,
   },
-  pillRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 12,
-  },
-  pillButton: {
-    minHeight: 48,
-    paddingHorizontal: 14,
-    borderRadius: 24,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pillButtonActive: {
-    borderColor: COLORS.primary,
-    backgroundColor: COLORS.primaryLight,
-  },
   pressed: {
     opacity: 0.75,
-  },
-  pillText: {
-    color: COLORS.text,
-    fontWeight: '600',
-    fontSize: 14,
-  },
-  pillTextActive: {
-    color: '#134E4A',
-    fontWeight: '700',
   },
   input: {
     marginBottom: 12,
